@@ -11,7 +11,25 @@ One backend for all your apps. Each app gets its own API key and its own separat
 
 Storage is MongoDB when `MONGODB_URI` is set, otherwise a JSON file (for local development).
 
-## Where this project is now (27 Nov 2026)
+## Start here
+
+1. **Set it up:** open **`/setup`** on your API (e.g. `https://masterapi-xxxx.onrender.com/setup`). It walks you through MongoDB Atlas, Render and your Hugging Face token, and ticks each step off when it really works (it reads `/api/health`, and **Test AI** sends a real chat).
+2. **Connect any app in one line** with the client library served by the API itself:
+
+```html
+<script src="https://YOUR-API/sdk.js"></script>
+<script>
+  const api = MasterAPI.connect({ url: 'https://YOUR-API', key: 'mk_live_…' });
+  await api.data('products').create({ name: 'Pen', price: 10 });
+  const { data } = await api.data('products').list({ sort: '-price' });
+  await api.auth.login({ email, password });          // remembers the signed-in user
+  const text = await api.ai.ask('Write a tagline');   // your HF_TOKEN stays on the server
+</script>
+```
+
+Also available as an ES module (`import MasterAPI from 'https://YOUR-API/sdk.mjs'`) and for Node 18+ (`curl -o masterapi-sdk.js https://YOUR-API/sdk.js`, then `require('./masterapi-sdk.js')`). It covers data, accounts, settings, counters, files, mail and AI, throws clear errors (`e.status`, `e.message`), and waits and retries once while a sleeping free Render server wakes up. Step 4 of `/setup` creates an app key and gives you ready-to-paste code for HTML, React/Vite, Node, Python and cURL, with your address and key filled in, then tests the connection.
+
+ (27 Nov 2026)
 
 **Status: v3, the one backend for all my apps.** Suggested GitHub name: `masterapi`.
 
@@ -31,7 +49,7 @@ Storage is MongoDB when `MONGODB_URI` is set, otherwise a JSON file (for local d
 npm install
 cp .env.example .env     # set MASTER_KEY and TOKEN_SECRET (and MONGODB_URI)
 npm start                # http://localhost:3000  — docs at /api/docs
-npm test                 # 15 end-to-end tests
+npm test                 # 108 end-to-end tests
 ```
 
 To run the tests against a real MongoDB, set `TEST_MONGODB_URI`. The tests use a throwaway database and drop it afterwards.

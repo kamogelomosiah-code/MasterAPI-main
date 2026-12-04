@@ -7,6 +7,19 @@ const { getStore } = require('../lib/store');
 
 router.use(requireAdmin);
 
+/** Sends one tiny chat through Hugging Face, so you know AI really works (and why not, if it doesn't). */
+router.post('/ai/test', ah(async (req, res) => {
+  const ai = require('../lib/ai');
+  if (!ai.enabled()) return res.json({ ok: false, error: 'HF_TOKEN is not set on this server.', hint: 'Render → your service → Environment → add HF_TOKEN → Save, rebuild and deploy.' });
+  const t0 = Date.now();
+  try {
+    const r = await ai.chat({ messages: [{ role: 'user', content: 'Reply with one short friendly sentence saying you are ready.' }], models: require('../config').hfModels, maxTokens: 40, temperature: 0.3 });
+    res.json({ ok: true, model: r.model, reply: r.reply, ms: Date.now() - t0 });
+  } catch (e) {
+    res.json({ ok: false, error: e.message, attempts: e.details?.attempts, hint: e.details?.hfStatus ? 'Fix the token on huggingface.co, update HF_TOKEN in Render, then redeploy.' : 'Hugging Face may be busy. Try again in a minute.' });
+  }
+}));
+
 router.get('/apps', ah(async (req, res) => res.json({ data: await apps.listApps() })));
 router.post('/apps', ah(async (req, res) => {
   const { app, apiKey } = await apps.createApp(req.body || {});

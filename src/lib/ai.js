@@ -64,7 +64,10 @@ async function chat({ messages, models, maxTokens, temperature }) {
       });
       if (r.status === 401 || r.status === 403) {
         // The same token would be refused for every model, so stop here.
-        throw new ApiError(502, 'Hugging Face refused the token. Check HF_TOKEN on the server.', { attempts: [...attempts, { model, error: `HTTP ${r.status}` }] });
+        const why = r.status === 401
+          ? 'Hugging Face says the token is wrong or was deleted. Make a new one at huggingface.co/settings/tokens and paste it as HF_TOKEN.'
+          : 'Hugging Face accepted the token but it may not call models. Edit the token and tick "Make calls to Inference Providers" (or use a "Read" token).';
+        throw new ApiError(502, why, { attempts: [...attempts, { model, error: `HTTP ${r.status}` }], hfStatus: r.status });
       }
       if (!r.ok) {
         attempts.push({ model, error: `HTTP ${r.status}` });

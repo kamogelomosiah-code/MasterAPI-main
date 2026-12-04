@@ -101,7 +101,7 @@ test('chat: stops at once when Hugging Face refuses the token', async () => {
   hfCalls.length = 0;
   const r = await call('POST', '/api/v1/ai/chat', { key: apiKey, body: { prompt: 'DENY_TOKEN' } });
   assert.equal(r.status, 502);
-  assert.match(r.body.error, /refused the token/);
+  assert.match(r.body.error, /Hugging Face (says the token is wrong|accepted the token but)/);
   assert.equal(hfCalls.length, 1, 'did not try other models with a refused token');
 });
 

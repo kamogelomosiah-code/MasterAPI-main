@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up MasterAPI</title>
+<link rel="icon" href="api.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a303c; --text:#e8eaf0; --muted:#98a1b3; --accent:#f59e0b; --accent-ink:#1a1304; --ok:#22c55e; --bad:#ef4444; --warn:#fbbf24 }
+  * { box-sizing:border-box }
+  html, body { margin:0 }
+  body { background:var(--bg); color:var(--text); font:15px/1.6 'Poppins', system-ui, sans-serif }
+  button, input, select, textarea { font:inherit; color:inherit }
+  a { color:var(--accent) }
+  h1, h2, h3 { margin:0; font-weight:600; line-height:1.3 }
+  code, pre, .mono { font-family:ui-monospace, Menlo, Consolas, monospace }
+  code { background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-size:.85em; overflow-wrap:anywhere }
+  .wrap { max-width:880px; margin:0 auto; padding:28px clamp(14px,4vw,32px) 90px }
+  .top { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; margin-bottom:22px }
+  .brand { font-weight:600; font-size:1.1rem } .brand span { color:var(--accent) }
+  .hero h1 { font-size:clamp(1.6rem, 4vw, 2.1rem) }
+  .hero p { color:var(--muted); margin:6px 0 0 }
+  .muted { color:var(--muted); font-size:.9rem }
+  .small { font-size:.82rem }
+
+  /* Progress */
+  .progress { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:22px 0 }
+  .progress button { all:unset; cursor:pointer; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; display:flex; gap:10px; align-items:center; min-width:0 }
+  .progress button:focus-visible { outline:2px solid var(--accent) }
+  .progress .n { width:26px; height:26px; border-radius:50%; display:grid; place-items:center; background:var(--panel2); border:1px solid var(--line); font-size:.8rem; flex:none }
+  .progress .t { font-size:.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .progress .done .n { background:var(--ok); border-color:var(--ok); color:#06210f }
+  .progress .cur { border-color:var(--accent) }
+  @media (max-width:620px) { .progress { grid-template-columns:repeat(2,1fr) } }
+
+  /* Address bar */
+  .addr { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px; display:grid; gap:10px }
+  .addr .row { display:flex; gap:8px; flex-wrap:wrap }
+  .addr input { flex:1 1 260px }
+  input, select, textarea { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; width:100%; min-width:0 }
+  input:focus, textarea:focus, select:focus { outline:2px solid var(--accent); outline-offset:-1px; border-color:transparent }
+  label { display:block; font-size:.85rem; color:var(--muted); margin:0 0 4px }
+
+  .btn { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:9px 16px; cursor:pointer; white-space:nowrap; text-decoration:none; color:var(--text); display:inline-flex; align-items:center; gap:8px; justify-content:center }
+  .btn:hover { border-color:var(--accent) }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:500 }
+  .btn:disabled { opacity:.5; cursor:default }
+  .btn.sm { padding:5px 11px; font-size:.82rem; border-radius:8px }
+
+  /* Steps */
+  .step { background:var(--panel); border:1px solid var(--line); border-radius:18px; margin-top:16px; overflow:hidden }
+  .step > summary { list-style:none; cursor:pointer; padding:18px 20px; display:flex; gap:14px; align-items:center }
+  .step > summary::-webkit-details-marker { display:none }
+  .step .num { width:34px; height:34px; border-radius:50%; display:grid; place-items:center; background:var(--panel2); border:1px solid var(--line); font-weight:600; flex:none }
+  .step.done .num { background:var(--ok); border-color:var(--ok); color:#06210f }
+  .step h2 { font-size:1.1rem }
+  .step > summary > div { flex:1 1 auto; min-width:0 }
+  @media (max-width:620px) {
+    .step > summary { flex-wrap:wrap; padding:16px; gap:10px 12px }
+    .step > summary > div { flex:1 1 calc(100% - 50px) }
+    .step .pill { margin-left:46px; order:3 }
+    .step h2 { font-size:1rem }
+    .body { padding:0 16px 18px }
+    ol.how > li { padding-left:34px }
+  }
+  .step .sub { color:var(--muted); font-size:.85rem }
+  .step .pill { margin-left:auto; font-size:.75rem; padding:3px 10px; border-radius:99px; border:1px solid var(--line); color:var(--muted); white-space:nowrap }
+  .pill.ok { color:var(--ok); border-color:#1d5e36 } .pill.bad { color:var(--bad); border-color:#6b2222 } .pill.warn { color:var(--warn); border-color:#6b5114 }
+  .body { padding:0 20px 22px; border-top:1px solid var(--line) }
+  ol.how { counter-reset:i; list-style:none; padding:0; margin:18px 0 0; display:grid; gap:14px }
+  ol.how > li { counter-increment:i; position:relative; padding-left:38px }
+  ol.how > li::before { content:counter(i); position:absolute; left:0; top:1px; width:26px; height:26px; border-radius:8px; background:var(--panel2); border:1px solid var(--line); display:grid; place-items:center; font-size:.8rem; color:var(--accent) }
+  ol.how b { font-weight:600 }
+  .note { margin-top:16px; padding:12px 14px; border-radius:12px; background:var(--panel2); border:1px solid var(--line); font-size:.88rem }
+  .note.warn { border-color:#6b5114 } .note.bad { border-color:#6b2222 } .note.ok { border-color:#1d5e36 }
+  .box { margin-top:18px; padding:16px; border-radius:14px; background:var(--bg); border:1px solid var(--line); display:grid; gap:10px }
+  .box h3 { font-size:.95rem }
+  .checks { list-style:none; padding:0; margin:0; display:grid; gap:6px; font-size:.88rem }
+  .checks li::before { content:'•'; margin-right:8px; color:var(--muted) }
+  .checks li.ok::before { content:'✓'; color:var(--ok) } .checks li.bad::before { content:'✗'; color:var(--bad) } .checks li.warn::before { content:'!'; color:var(--warn) }
+  .out { position:relative }
+  .out pre { margin:0; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:12px 14px; font-size:.82rem; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; max-height:420px; overflow:auto }
+  .out .copy { position:absolute; top:8px; right:8px }
+  .secret { border:1px dashed var(--accent); border-radius:12px; padding:12px; background:var(--panel2); font-family:ui-monospace, Menlo, monospace; font-size:.85rem; overflow-wrap:anywhere }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px }
+  .tabs button { background:var(--panel2); border:1px solid var(--line); border-radius:99px; padding:5px 14px; cursor:pointer; font-size:.85rem }
+  .tabs button.on { border-color:var(--accent); color:var(--accent) }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px } @media (max-width:620px) { .grid2 { grid-template-columns:1fr } }
+  table.env { width:100%; border-collapse:collapse; font-size:.86rem; margin-top:8px }
+  table.env td { border-top:1px solid var(--line); padding:8px 6px; vertical-align:top } table.env td:first-child { white-space:nowrap }
+  .hidden { display:none !important }
+  #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:10px 18px; z-index:50; max-width:calc(100vw - 32px) }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">Master<span>API</span> · setup</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn sm" href="/">Open the console</a><a class="btn sm" href="/try">Try the API</a></div>
+  </div>
+
+  <div class="hero">
+    <h1>Set up your API in 4 steps</h1>
+    <p>One API for all your apps. Follow the steps in order; each one ticks itself off when it works. About 15 minutes the first time.</p>
+  </div>
+
+  <nav class="progress" aria-label="Steps">
+    <button data-go="1"><span class="n">1</span><span class="t">Database</span></button>
+    <button data-go="2"><span class="n">2</span><span class="t">Put it online</span></button>
+    <button data-go="3"><span class="n">3</span><span class="t">AI</span></button>
+    <button data-go="4"><span class="n">4</span><span class="t">Connect apps</span></button>
+  </nav>
+
+  <section class="addr" aria-label="Your API address">
+    <div>
+      <label for="url">Your API address</label>
+      <div class="row">
+        <input id="url" placeholder="https://masterapi-xxxx.onrender.com" autocomplete="url" spellcheck="false">
+        <button class="btn primary" id="check">Check now</button>
+      </div>
+    </div>
+    <p class="muted small" id="status" role="status" style="margin:0">Paste the address Render gave your API (step 2), then press Check now.</p>
+  </section>
+
+  <!-- 1. MongoDB -->
+  <details class="step" id="s1">
+    <summary><span class="num">1</span><div><h2>Create your free database (MongoDB Atlas)</h2><div class="sub">Where all your apps' data is kept, safely, for good.</div></div><span class="pill" id="p1">To do</span></summary>
+    <div class="body">
+      <ol class="how">
+        <li>Open <a href="https://www.mongodb.com/cloud/atlas/register" target="_blank" rel="noopener">mongodb.com/cloud/atlas/register</a> and sign up (signing in with Google is fine).</li>
+        <li>Create a cluster: choose <b>M0 (Free)</b>. For the region pick <b>AWS · Oregon (us-west-2)</b>, the same area as your Render server, so it's fast. Name it anything and press <b>Create</b>.</li>
+        <li>Make a database user: <b>Security → Database Access → Add new database user</b>. Type a username (e.g. <code>masterapi</code>), press <b>Autogenerate secure password</b> and <b>copy the password</b>. Leave the role as <i>Read and write to any database</i>. Press <b>Add user</b>.</li>
+        <li>Let Render in: <b>Security → Network Access → Add IP address → Allow access from anywhere</b> (<code>0.0.0.0/0</code>) → <b>Confirm</b>. Render's free plan has no fixed address, so this is needed; your password still protects the database.</li>
+        <li>Get the address: <b>Database → Connect → Drivers</b>. Copy the connection string. It looks like<br><code>mongodb+srv://masterapi:&lt;db_password&gt;@cluster0.abcde.mongodb.net/?retryWrites=true&amp;w=majority</code></li>
+        <li>Paste it below with your password, and press <b>Make it ready</b>. You'll paste the result into Render in step 2.</li>
+      </ol>
+      <div class="box">
+        <h3>Connection string fixer</h3>
+        <p class="muted small" style="margin:0">Puts your password in correctly (special characters included) and checks the rest. This happens only in your browser; nothing is sent anywhere.</p>
+        <div><label for="uri">Connection string from Atlas</label><input id="uri" class="mono" spellcheck="false" placeholder="mongodb+srv://masterapi:<db_password>@cluster0.abcde.mongodb.net/?retryWrites=true&w=majority"></div>
+        <div><label for="pw">Database user's password (only if the string still says &lt;db_password&gt;)</label><input id="pw" type="password" autocomplete="off"></div>
+        <div><button class="btn primary" id="fix">Make it ready</button></div>
+        <ul class="checks" id="uriChecks"></ul>
+        <div class="out hidden" id="uriOutWrap"><pre id="uriOut"></pre><button class="btn sm copy" data-copy="uriOut">Copy</button></div>
+      </div>
+      <div class="note">This step ticks itself off once your API is online and says <b>storage: mongodb</b> (after step 2).</div>
+    </div>
+  </details>
+
+  <!-- 2. Render -->
+  <details class="step" id="s2">
+    <summary><span class="num">2</span><div><h2>Put the API online (Render)</h2><div class="sub">Free hosting that runs your API and gives it an address.</div></div><span class="pill" id="p2">To do</span></summary>
+    <div class="body">
+      <ol class="how">
+        <li>Press <a class="btn primary sm" href="https://render.com/deploy?repo=https://github.com/kamogelomosiah-code/MasterAPI-main" target="_blank" rel="noopener">Deploy to Render</a> and sign in with GitHub.</li>
+        <li>Render reads the settings from the project and asks you for a few values. Fill them in like this, then press <b>Apply</b>:
+          <table class="env">
+            <tr><td><code>MONGODB_URI</code></td><td>The ready-made string from step 1. <b>Required.</b></td></tr>
+            <tr><td><code>HF_TOKEN</code></td><td>Leave empty for now; step 3 adds it.</td></tr>
+            <tr><td><code>HF_MODEL</code>, <code>RESEND_API_KEY</code>, <code>MAIL_TO</code></td><td>Leave empty (optional extras).</td></tr>
+          </table>
+          <span class="muted small"><code>MASTER_KEY</code> and <code>TOKEN_SECRET</code> are made for you automatically.</span>
+        </li>
+        <li>Wait until the service says <b>Live</b> (2–4 minutes). At the top you'll see its address, like <code>https://masterapi-xxxx.onrender.com</code>. <b>Copy it into "Your API address" at the top of this page</b> and press <b>Check now</b>.</li>
+        <li>Get your admin password: open the service → <b>Environment</b> → find <code>MASTER_KEY</code> → click the eye icon → copy it. You use it to sign in to the console and in step 4. <b>Keep it private</b>; it never goes into an app.</li>
+      </ol>
+      <div class="note"><b>Already deployed?</b> Open the service → <b>Environment</b>, change <code>MONGODB_URI</code>, and press <b>Save, rebuild, and deploy</b>.</div>
+      <div class="note warn"><b>Good to know:</b> the free plan sleeps after 15 minutes without visitors. The first request after that takes about 30 seconds; the connection library waits and retries for you.</div>
+      <ul class="checks" id="renderChecks" style="margin-top:16px"></ul>
+    </div>
+  </details>
+
+  <!-- 3. Hugging Face -->
+  <details class="step" id="s3">
+    <summary><span class="num">3</span><div><h2>Switch on AI (Hugging Face)</h2><div class="sub">Lets your apps chat, write, summarise and read documents using free open models.</div></div><span class="pill" id="p3">To do</span></summary>
+    <div class="body">
+      <ol class="how">
+        <li>Sign up at <a href="https://huggingface.co/join" target="_blank" rel="noopener">huggingface.co/join</a> and confirm your email.</li>
+        <li>Open <a href="https://huggingface.co/settings/tokens/new?tokenType=fineGrained" target="_blank" rel="noopener">Settings → Access Tokens → Create new token</a>. Choose <b>Fine-grained</b>, name it <code>masterapi</code>, and under <b>Inference</b> tick <b>Make calls to Inference Providers</b>. Press <b>Create token</b> and copy it (it starts with <code>hf_</code>).</li>
+        <li>In Render: your service → <b>Environment</b> → <b>Add environment variable</b>. Key <code>HF_TOKEN</code>, value = your token. Press <b>Save, rebuild, and deploy</b> and wait until it's <b>Live</b> again.</li>
+        <li>Press <b>Check now</b> at the top, then <b>Test AI</b> below.</li>
+      </ol>
+      <div class="note bad"><b>Keep the token secret.</b> Paste it only into Render. Never put it in an app, a website, a chat or GitHub. Your apps never need it: they ask your API, and only your API talks to Hugging Face.</div>
+      <div class="box">
+        <h3>Test AI</h3>
+        <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><input id="mk3" type="password" placeholder="Your MASTER_KEY (from step 2)" style="flex:1 1 240px" autocomplete="off"><button class="btn primary" id="testAi">Test AI</button></div>
+        <ul class="checks" id="aiChecks"></ul>
+        <p class="muted small" style="margin:0" id="models"></p>
+      </div>
+    </div>
+  </details>
+
+  <!-- 4. Connect -->
+  <details class="step" id="s4">
+    <summary><span class="num">4</span><div><h2>Connect your apps</h2><div class="sub">Each app gets its own key and its own separate data. Same steps for every app.</div></div><span class="pill" id="p4">To do</span></summary>
+    <div class="body">
+      <ol class="how">
+        <li>
+          Sign in with your <code>MASTER_KEY</code> (kept in this tab only):
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input id="mk" type="password" placeholder="MASTER_KEY" style="flex:1 1 240px" autocomplete="off"><button class="btn" id="signin">Sign in</button></div>
+          <p class="muted small" id="signedIn" style="margin:6px 0 0"></p>
+        </li>
+        <li>
+          Create a key for an app (e.g. <i>Portfolio</i>, <i>Video site</i>, <i>Budget app</i>):
+          <div class="grid2" style="margin-top:8px">
+            <div><label for="appName">App name</label><input id="appName" placeholder="My portfolio"></div>
+            <div><label for="appSite">Its website (optional, recommended)</label><input id="appSite" placeholder="https://myportfolio.com" spellcheck="false"></div>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="create">Create app key</button><button class="btn" id="useKey">I already have a key</button></div>
+          <p class="muted small" style="margin:6px 0 0">The website limits which sites may use this key from a browser. Leave it empty while you're testing.</p>
+          <div id="keyBox" class="hidden" style="margin-top:12px">
+            <p class="small" style="margin:0 0 6px"><b>Your app key</b>: copy it now, it is shown only once.</p>
+            <div class="secret" id="keyOut"></div>
+            <div style="margin-top:8px"><button class="btn sm" data-copy="keyOut">Copy key</button></div>
+          </div>
+          <div id="pasteBox" class="hidden" style="margin-top:12px"><label for="keyIn">App key</label><input id="keyIn" class="mono" placeholder="mk_live_…" spellcheck="false"></div>
+        </li>
+        <li>
+          Copy this code into your app. Everything is filled in for you:
+          <div class="tabs" style="margin-top:10px" role="tablist" id="langTabs"></div>
+          <p class="muted small" id="langHint" style="margin:8px 0"></p>
+          <div class="out"><pre id="code"></pre><button class="btn sm copy" data-copy="code">Copy</button></div>
+        </li>
+        <li>
+          Check the connection works:
+          <div style="margin-top:8px"><button class="btn primary" id="testConn">Test the connection</button></div>
+          <ul class="checks" id="connChecks" style="margin-top:10px"></ul>
+        </li>
+      </ol>
+      <div class="note"><b>Rules of thumb.</b> One key per app. An app key is fine in a website or phone app, because each app only sees its own data and you can switch it off or replace it in the console. Your <code>MASTER_KEY</code> and <code>HF_TOKEN</code> never go into an app.</div>
+    </div>
+  </details>
+
+  <p class="muted small" style="margin-top:26px">Everything else (your apps, their data, their users, settings and counters) is in the <a href="/">console</a>. Every route is listed at <a href="/api/docs">/api/docs</a>.</p>
+</div>
+<div id="toast" class="hidden" role="status"></div>
+
+<script src="sdk.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const state = { url: '', health: null, key: '', master: '', aiOk: null, connOk: null, lang: 'web' };
+const store = { get: (k) => { try { return localStorage.getItem('setup:' + k) || ''; } catch { return ''; } }, set: (k, v) => { try { localStorage.setItem('setup:' + k, v); } catch {} } };
+const sess = { get: (k) => { try { return sessionStorage.getItem('setup:' + k) || ''; } catch { return ''; } }, set: (k, v) => { try { sessionStorage.setItem('setup:' + k, v); } catch {} } };
+
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 2600); }
+function checks(el, rows) { el.replaceChildren(...rows.map(([cls, text]) => { const li = document.createElement('li'); li.className = cls; li.textContent = text; return li; })); }
+function pill(n, kind, text) { const p = $('#p' + n); p.className = 'pill ' + (kind || ''); p.textContent = text; $('#s' + n).classList.toggle('done', kind === 'ok'); document.querySelector(`[data-go="${n}"]`).classList.toggle('done', kind === 'ok'); }
+const cleanUrl = (u) => { u = (u || '').trim().replace(/\/+$/, '').replace(/\/(api|setup|try)(\/.*)?$/, ''); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; return u; };
+
+// ---------- Copy buttons ----------
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-copy]');
+  if (!b) return;
+  const text = document.getElementById(b.dataset.copy).textContent;
+  try { await navigator.clipboard.writeText(text); toast('Copied'); }
+  catch { const r = document.createRange(); r.selectNodeContents(document.getElementById(b.dataset.copy)); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selected, press Ctrl+C / ⌘C'); }
+});
+for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => { const d = $('#s' + b.dataset.go); d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+
+// ---------- Live check of the API ----------
+async function check() {
+  state.url = cleanUrl($('#url').value);
+  $('#url').value = state.url;
+  if (!state.url) { $('#status').textContent = 'Paste your API address first.'; return; }
+  store.set('url', state.url);
+  $('#status').textContent = 'Checking ' + state.url + ' … (a sleeping free server can take 30 seconds to wake)';
+  $('#check').disabled = true;
+  let h = null, err = '';
+  try {
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 60000);
+    const r = await fetch(state.url + '/api/health', { signal: ctrl.signal, cache: 'no-store' });
+    clearTimeout(t);
+    h = await r.json().catch(() => null);
+    if (!h || !h.services) { err = 'That address answered, but it is not a MasterAPI server.'; h = null; }
+  } catch (e) { err = e.name === 'AbortError' ? 'No answer after 60 seconds. Is the service Live in Render?' : 'Could not reach that address. Check it is the Render address and the service is Live.'; }
+  $('#check').disabled = false;
+  state.health = h;
+  render(err);
+}
+
+function render(err) {
+  const h = state.health, s = h && h.setup || {};
+  if (!h) {
+    $('#status').textContent = err || 'Paste the address Render gave your API (step 2), then press Check now.';
+    pill(1, '', 'To do'); pill(2, err ? 'bad' : '', err ? 'Not reachable' : 'To do'); pill(3, '', 'To do');
+    checks($('#renderChecks'), err ? [['bad', err]] : []);
+    return open();
+  }
+  const mongo = h.storage === 'mongodb' && h.status === 'ok';
+  $('#status').textContent = h.status === 'ok' ? `Online · version ${h.version} · storage: ${h.storage}${h.persistent ? '' : ' (not saved between restarts!)'}` : 'Online, but the database is not answering.';
+  // 1. Database
+  if (mongo) pill(1, 'ok', 'Done');
+  else if (s.mongoUri) pill(1, 'bad', 'Check the string');
+  else pill(1, 'warn', 'Not connected');
+  // 2. Render
+  const rows = [['ok', 'The API is online at this address']];
+  rows.push(s.production ? ['ok', 'Running in production mode'] : ['warn', 'Not in production mode (fine while testing on your computer)']);
+  rows.push(s.masterKey ? ['ok', 'MASTER_KEY is set'] : ['bad', 'MASTER_KEY is missing: add it in Render → Environment']);
+  rows.push(s.tokenSecret ? ['ok', 'TOKEN_SECRET is set'] : ['warn', 'TOKEN_SECRET is missing or the same as MASTER_KEY']);
+  rows.push(mongo ? ['ok', `Saving to MongoDB (database "${s.database}")`] : s.mongoUri ? ['bad', 'MONGODB_URI is set but the database is not answering: check the password and Network Access (step 1)'] : ['bad', 'MONGODB_URI is not set: data is lost on every restart. Paste it in Render → Environment']);
+  if (s.corsOpen) rows.push(['warn', 'Any website may call the API (CORS_ORIGINS=*). Fine to start; each app key can still be limited to its own website.']);
+  checks($('#renderChecks'), rows);
+  pill(2, mongo && s.masterKey ? 'ok' : 'warn', mongo && s.masterKey ? 'Done' : 'Almost');
+  // 3. AI
+  const models = (h.services.ai && h.services.ai.models) || [];
+  $('#models').textContent = models.length ? 'Models it will try, in order: ' + models.join(' → ') : '';
+  if (!s.hfToken) pill(3, '', 'To do');
+  else if (state.aiOk === true) pill(3, 'ok', 'Done');
+  else if (state.aiOk === false) pill(3, 'bad', 'Token problem');
+  else pill(3, 'warn', 'Token set · press Test AI');
+  // 4. Connect
+  pill(4, state.connOk ? 'ok' : state.connOk === false ? 'bad' : '', state.connOk ? 'Connected' : state.connOk === false ? 'Not yet' : 'To do');
+  renderCode();
+  open();
+}
+/** Opens the first step that still needs doing. */
+function open() {
+  const order = [1, 2, 3, 4];
+  const first = order.find((n) => !$('#s' + n).classList.contains('done')) || 4;
+  for (const n of order) { const d = $('#s' + n); if (n === first) d.open = true; document.querySelector(`[data-go="${n}"]`).classList.toggle('cur', n === first); }
+}
+
+// ---------- Step 1: connection string fixer (runs only here) ----------
+$('#fix').addEventListener('click', () => {
+  let uri = $('#uri').value.trim().replace(/^["']|["']$/g, '');
+  const pw = $('#pw').value;
+  const rows = [];
+  $('#uriOutWrap').classList.add('hidden');
+  if (!uri) return checks($('#uriChecks'), [['bad', 'Paste the connection string from Atlas first']]);
+  if (!/^mongodb(\+srv)?:\/\//.test(uri)) return checks($('#uriChecks'), [['bad', 'It should start with mongodb+srv:// (copy it from Connect → Drivers)']]);
+  const m = /^(mongodb(?:\+srv)?:\/\/)([^:@/]+)(?::([^@]*))?@([^/?]+)(\/[^?]*)?(\?.*)?$/.exec(uri);
+  if (!m) return checks($('#uriChecks'), [['bad', 'That doesn\'t look like a full connection string. It needs a username, @ and the cluster address.']]);
+  let [, scheme, user, pass = '', host, path = '/', query = ''] = m;
+  rows.push(['ok', `User: ${decodeURIComponent(user)}`]);
+  rows.push(/mongodb\.net$/.test(host) ? ['ok', `Cluster: ${host}`] : ['warn', `Cluster address "${host}" isn't an Atlas address. That's fine if you use your own MongoDB.`]);
+  const placeholder = /^<.*>$/.test(pass) || /db_password|password/i.test(pass) && pass.startsWith('<');
+  if (placeholder || !pass) {
+    if (!pw) return checks($('#uriChecks'), [...rows, ['bad', 'Type the database user\'s password in the second box (the string still has a placeholder)']]);
+    pass = encodeURIComponent(pw);
+    rows.push(['ok', 'Password put in' + (pw !== encodeURIComponent(pw) ? ' (special characters made safe)' : '')]);
+  } else {
+    let raw = pass.replace(/^<|>$/g, '');
+    if (raw !== pass) rows.push(['ok', 'Removed the < > around the password']);
+    try { if (encodeURIComponent(decodeURIComponent(raw)) !== raw) { raw = encodeURIComponent(decodeURIComponent(raw)); rows.push(['ok', 'Special characters in the password made safe']); } } catch { raw = encodeURIComponent(raw); rows.push(['ok', 'Special characters in the password made safe']); }
+    pass = raw;
+    if (pw && encodeURIComponent(pw) !== pass) rows.push(['warn', 'The password in the string and the one you typed are different. The one in the string was used.']);
+  }
+  const q = new URLSearchParams(query.replace(/^\?/, ''));
+  if (!q.has('retryWrites')) q.set('retryWrites', 'true');
+  if (!q.has('w')) q.set('w', 'majority');
+  if (!q.has('appName')) q.set('appName', 'masterapi');
+  const out = `${scheme}${user}:${pass}@${host}${path === '' ? '/' : path}?${q.toString()}`;
+  rows.push(['ok', 'Ready: copy it and paste it as MONGODB_URI in Render (step 2)']);
+  checks($('#uriChecks'), rows);
+  $('#uriOut').textContent = out;
+  $('#uriOutWrap').classList.remove('hidden');
+});
+
+// ---------- Admin calls ----------
+async function admin(path, method = 'GET', body) {
+  const r = await fetch(state.url + '/api/admin' + path, { method, headers: { Authorization: 'Bearer ' + state.master, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+function needUrl() { if (!state.url) { toast('Put your API address at the top first'); $('#url').focus(); return false; } return true; }
+
+// ---------- Step 3: test AI ----------
+$('#testAi').addEventListener('click', async () => {
+  if (!needUrl()) return;
+  state.master = $('#mk3').value.trim() || state.master;
+  if (!state.master) return checks($('#aiChecks'), [['bad', 'Type your MASTER_KEY (Render → Environment)']]);
+  $('#testAi').disabled = true;
+  checks($('#aiChecks'), [['', 'Asking the AI… this can take up to a minute the first time']]);
+  try {
+    const r = await admin('/ai/test', 'POST');
+    sess.set('master', state.master); $('#mk').value = state.master;
+    if (r.ok) { state.aiOk = true; checks($('#aiChecks'), [['ok', `AI works (${r.model}, ${(r.ms / 1000).toFixed(1)} s)`], ['ok', `It said: “${r.reply}”`]]); }
+    else { state.aiOk = false; checks($('#aiChecks'), [['bad', r.error], ...(r.hint ? [['warn', r.hint]] : []), ...((r.attempts || []).map((a) => ['', `${a.model}: ${a.error}`]))]); }
+  } catch (e) {
+    state.aiOk = null;
+    checks($('#aiChecks'), [['bad', /master|unauthor|key/i.test(e.message) ? 'That MASTER_KEY was not accepted. Copy it again from Render → Environment.' : e.message]]);
+  }
+  $('#testAi').disabled = false;
+  render();
+});
+
+// ---------- Step 4: sign in, create a key, code, test ----------
+$('#signin').addEventListener('click', async () => {
+  if (!needUrl()) return;
+  state.master = $('#mk').value.trim();
+  try { const r = await admin('/apps'); sess.set('master', state.master); $('#mk3').value = state.master; $('#signedIn').textContent = `Signed in. You have ${r.data.length} app${r.data.length === 1 ? '' : 's'}${r.data.length ? ': ' + r.data.map((a) => a.name).join(', ') : ''}.`; }
+  catch (e) { $('#signedIn').textContent = 'Not accepted: ' + e.message + '. Copy MASTER_KEY again from Render → Environment.'; }
+});
+$('#create').addEventListener('click', async () => {
+  if (!needUrl()) return;
+  state.master = $('#mk').value.trim() || state.master;
+  if (!state.master) { toast('Sign in with your MASTER_KEY first'); return $('#mk').focus(); }
+  const name = $('#appName').value.trim();
+  if (!name) { toast('Give the app a name'); return $('#appName').focus(); }
+  const site = cleanUrl($('#appSite').value);
+  try {
+    const r = await admin('/apps', 'POST', { name, ...(site ? { allowedOrigins: [site] } : {}) });
+    state.key = r.apiKey;
+    $('#keyOut').textContent = r.apiKey;
+    $('#keyBox').classList.remove('hidden'); $('#pasteBox').classList.add('hidden');
+    sess.set('key', r.apiKey);
+    renderCode();
+    toast('App created. Copy the key now.');
+  } catch (e) { toast(e.message); }
+});
+$('#useKey').addEventListener('click', () => { $('#pasteBox').classList.remove('hidden'); $('#keyIn').focus(); });
+$('#keyIn').addEventListener('input', () => { state.key = $('#keyIn').value.trim(); sess.set('key', state.key); renderCode(); });
+
+const LANGS = {
+  web: ['Website (HTML)', 'Put this before </body> on any page. No build tools needed.', (u, k) => `<script src="${u}/sdk.js"><\/script>
+<script>
+  const api = MasterAPI.connect({ url: '${u}', key: '${k}' });
+
+  // Save something
+  api.data('messages').create({ text: 'Hello!', from: 'my site' });
+
+  // Read it back (newest first)
+  api.data('messages').list({ sort: '-createdAt', limit: 10 })
+    .then(({ data }) => console.log(data));
+
+  // AI
+  api.ai.ask('Write a short welcome message').then((text) => console.log(text));
+<\/script>`],
+  react: ['React / Vite', 'Step 1: in index.html add the script line. Step 2: put the two values in .env. Step 3: use api anywhere.', (u, k) => `<!-- index.html, inside <head> -->
+<script src="${u}/sdk.js"><\/script>
+
+# .env  (Vite only exposes variables that start with VITE_)
+VITE_API_URL=${u}
+VITE_API_KEY=${k}
+
+// src/lib/api.js
+export const api = window.MasterAPI.connect({
+  url: import.meta.env.VITE_API_URL,
+  key: import.meta.env.VITE_API_KEY,
+});
+
+// In a component
+import { useEffect, useState } from 'react';
+import { api } from './lib/api';
+
+export function Products() {
+  const [items, setItems] = useState([]);
+  useEffect(() => { api.data('products').list({ sort: 'name' }).then((r) => setItems(r.data)); }, []);
+  return <ul>{items.map((p) => <li key={p.id}>{p.name}</li>)}</ul>;
+}`],
+  node: ['Node.js', 'Node 18 or newer. Download the library once, then require it.', (u, k) => `# once, in your project folder
+curl -o masterapi-sdk.js ${u}/sdk.js
+
+# .env
+API_URL=${u}
+API_KEY=${k}
+
+// index.js
+require('dotenv').config();
+const MasterAPI = require('./masterapi-sdk.js');
+const api = MasterAPI.connect({ url: process.env.API_URL, key: process.env.API_KEY });
+
+(async () => {
+  const order = await api.data('orders').create({ item: 'Pen', qty: 2 });
+  const { data } = await api.data('orders').list({ where: { qty: { $gte: 2 } } });
+  const total = await api.counters.increment('orders');
+  console.log(order.id, data.length, total);
+})();`],
+  python: ['Python', 'Uses the requests package (pip install requests).', (u, k) => `import os, requests
+
+API = os.environ.get("API_URL", "${u}") + "/api/v1"
+HEADERS = {"X-API-Key": os.environ.get("API_KEY", "${k}")}
+
+def api(method, path, **kw):
+    r = requests.request(method, API + path, headers=HEADERS, timeout=90, **kw)
+    r.raise_for_status()
+    return r.json()
+
+note = api("POST", "/data/notes", json={"text": "Hello from Python"})["data"]
+notes = api("GET", "/data/notes", params={"sort": "-createdAt", "limit": 10})["data"]
+reply = api("POST", "/ai/chat", json={"prompt": "Say hi in five words"})["reply"]
+print(note["id"], len(notes), reply)`],
+  curl: ['cURL', 'Try it from a terminal.', (u, k) => `# Save a document
+curl -X POST ${u}/api/v1/data/notes \\
+  -H "X-API-Key: ${k}" -H "Content-Type: application/json" \\
+  -d '{"text":"Hello"}'
+
+# List them
+curl "${u}/api/v1/data/notes?sort=-createdAt&limit=10" -H "X-API-Key: ${k}"
+
+# Ask the AI
+curl -X POST ${u}/api/v1/ai/chat \\
+  -H "X-API-Key: ${k}" -H "Content-Type: application/json" \\
+  -d '{"prompt":"Say hi in five words"}'`],
+  cheat: ['Cheat sheet', 'Everything the library can do.', (u, k) => `const api = MasterAPI.connect({ url: '${u}', key: '${k}' });
+
+// Data: any collection name you like
+api.data('products').create({ name: 'Pen', price: 10 })       // or an array to create many
+api.data('products').list({ sort: '-price', limit: 20, page: 1, where: { price: { $lt: 50 } } })
+api.data('products').all({ category: 'pens' })                // every match, page by page
+api.data('products').get(id) / .update(id, { price: 12 }) / .remove(id) / .count({ price: { $gt: 5 } })
+
+// Accounts for your app's users (remembers who is signed in)
+api.auth.register({ email, password, name }) / api.auth.login({ email, password })
+api.auth.me() / api.auth.update({ name }) / api.auth.logout()
+api.data('notes').list({ mine: true })                        // only the signed-in user's
+
+// Settings, counters, mail, files
+api.kv.set('theme', 'dark') / api.kv.get('theme')
+api.counters.increment('page-views')
+api.mail.contact({ name, email, message })
+api.files.upload('images/logo.png', file) / api.files.list('images/') / api.files.download('images/logo.png')
+
+// AI (your HF_TOKEN stays on the server)
+api.ai.ask('Summarise this: …')                               // → text
+api.ai.chat({ system: 'You are a helpful shop assistant', history: [], prompt: 'Do you deliver?' })
+api.ai.write({ task: 'rewrite', text: '…' }) / api.ai.analyze({ url, question })
+
+// Errors
+try { … } catch (e) { console.log(e.status, e.message) }`],
+};
+const tabs = $('#langTabs');
+for (const [id, [label]] of Object.entries(LANGS)) {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.role = 'tab'; b.dataset.lang = id;
+  b.addEventListener('click', () => { state.lang = id; renderCode(); });
+  tabs.append(b);
+}
+function renderCode() {
+  const [, hint, make] = LANGS[state.lang];
+  for (const b of tabs.children) { b.classList.toggle('on', b.dataset.lang === state.lang); b.setAttribute('aria-selected', b.dataset.lang === state.lang); }
+  $('#langHint').textContent = hint;
+  $('#code').textContent = make(state.url || 'https://YOUR-API.onrender.com', state.key || 'mk_live_YOUR_APP_KEY');
+}
+
+$('#testConn').addEventListener('click', async () => {
+  if (!needUrl()) return;
+  if (!state.key) return checks($('#connChecks'), [['bad', 'Create an app key (or paste one) first']]);
+  const rows = [];
+  const show = () => checks($('#connChecks'), rows);
+  $('#testConn').disabled = true;
+  try {
+    const api = MasterAPI.connect({ url: state.url, key: state.key, rememberUser: false });
+    const me = await api.me(); rows.push(['ok', `The key works for “${me.name}”`]); show();
+    const t0 = performance.now();
+    const doc = await api.data('setup_check').create({ hello: 'world', at: new Date().toISOString() });
+    rows.push(['ok', `Saved a test document (${Math.round(performance.now() - t0)} ms)`]); show();
+    const back = await api.data('setup_check').get(doc.id);
+    rows.push([back.hello === 'world' ? 'ok' : 'bad', 'Read it back']); show();
+    await api.data('setup_check').remove(doc.id);
+    rows.push(['ok', 'Deleted it again']); show();
+    if (state.health && state.health.setup && state.health.setup.hfToken) {
+      try { const text = await api.ai.ask('Reply with the word: connected'); rows.push(['ok', `AI answered: “${text.slice(0, 80)}”`]); }
+      catch (e) { rows.push(['warn', 'AI: ' + e.message]); }
+    }
+    rows.push(['ok', 'All good. Your app can use the code above.']);
+    state.connOk = true;
+  } catch (e) {
+    rows.push(['bad', e.message]);
+    if (e.status === 403 && /Origin/i.test(e.message)) rows.push(['warn', 'This key only works from its own website. Test from that site, or clear the website in the console while testing.']);
+    state.connOk = false;
+  }
+  show();
+  $('#testConn').disabled = false;
+  render();
+});
+
+// ---------- Start ----------
+$('#check').addEventListener('click', check);
+$('#url').addEventListener('keydown', (e) => { if (e.key === 'Enter') check(); });
+const saved = store.get('url');
+const here = /^https?:/.test(location.origin) && !/^(file|null)/.test(location.origin) ? location.origin : '';
+$('#url').value = saved || here;
+state.master = sess.get('master'); $('#mk').value = state.master; $('#mk3').value = state.master;
+state.key = sess.get('key'); if (state.key) { $('#keyIn').value = state.key; $('#pasteBox').classList.remove('hidden'); }
+renderCode();
+if ($('#url').value) check(); else open();
+</script>
+</body>
+</html>

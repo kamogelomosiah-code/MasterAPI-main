@@ -31,6 +31,17 @@ function createApp() {
       storage: getStore().kind,
       persistent: getStore().kind === 'mongodb',
       services: { ai: { configured: ai.enabled(), models: ai.enabled() ? config.hfModels : [] }, mail: { configured: mail.enabled() }, docs: { pdf: true, docx: true, extract: Object.keys(require('./lib/schemas').SCHEMAS) }, files: { maxMB: config.fileMaxBytes / 1048576, quotaMB: config.fileQuotaBytes / 1048576 }, agent: { enabled: ai.enabled() } },
+      // What is configured (yes/no only, never the values): the setup guide reads this.
+      setup: {
+        masterKey: Boolean(config.masterKey),
+        tokenSecret: Boolean(config.tokenSecret) && config.tokenSecret !== config.masterKey,
+        mongoUri: Boolean(config.mongoUri),
+        database: getStore().kind === 'mongodb' ? config.mongoDb : null,
+        hfToken: Boolean(config.hfToken),
+        mail: require('./lib/mail').enabled(),
+        corsOpen: config.corsOrigins.includes('*'),
+        production: config.nodeEnv === 'production',
+      },
       warnings: config.warnings,
       uptime: Math.round(process.uptime()),
       time: new Date().toISOString(),
@@ -64,6 +75,16 @@ function createApp() {
   app.use('/api/v1', v1);
   // Old paths keep working for existing clients.
   app.use('/api/data', requireApp, require('./routes/data'));
+
+  // The client library as an ES module: import MasterAPI from 'https://YOUR-API/sdk.mjs'
+  app.get('/sdk.mjs', (req, res) => {
+    const src = require('fs').readFileSync(path.join(__dirname, '..', 'public', 'sdk.js'), 'utf8');
+    res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' });
+    res.send(`${src}\nconst MasterAPI = globalThis.MasterAPI;\nexport default MasterAPI;\nexport const connect = MasterAPI.connect;\n`);
+  });
+  app.get('/sdk.js', (req, res, next) => { res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' }); next(); });
+  // Step-by-step setup: MongoDB → Render → Hugging Face → connect your first app.
+  app.get('/setup', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'setup.html')));
 
   // One-page tester: check the API, save data, try services, copy code for your app.
   app.get('/try', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'try.html')));
