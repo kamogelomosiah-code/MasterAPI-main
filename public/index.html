@@ -91,6 +91,7 @@
     <p id="loginErr" class="muted" style="color:var(--bad);min-height:1.4em;margin:8px 0"></p>
     <button class="btn primary" style="width:100%" id="loginBtn">Sign in</button>
     <p class="muted" style="margin:14px 0 0;font-size:.8rem">The key is kept in this tab only and is forgotten when you close it.</p>
+    <p style="margin:14px 0 0;font-size:.9rem"><a href="/setup">New here? Set up step by step →</a></p>
   </form>
 </div>
 
@@ -104,6 +105,7 @@
     <button data-tab="settings">Settings &amp; counters</button>
     <div class="sp"></div>
     <div class="status"><span class="dot" id="dot"></span><span id="st">Checking…</span></div>
+    <button id="setupLink" onclick="location.href='/setup'">Setup guide &amp; connect an app</button>
     <button id="docs">API reference ↗</button>
     <button id="logout">Sign out</button>
   </nav>
