@@ -40,7 +40,7 @@ router.post('/mail/contact', ah(async (req, res) => {
   else if (!to) note = 'No contact email is set for this app (set MAIL_TO). The message was saved.';
   else {
     try {
-      await mail.send({ to, replyTo: email, ...mail.contactEmail({ name, email, subject, message, appName: req.client.name }) });
+      await mail.send({ to, replyTo: email, params: { name, from_email: email, subject_line: subject }, emailjsTemplate: process.env.EMAILJS_CONTACT_TEMPLATE_ID || undefined, ...mail.contactEmail({ name, email, subject, message, appName: req.client.name }) });
       doc.emailed = true;
       await getStore().update(ns, { id: doc.id }, { emailed: true });
     } catch (e) {
@@ -83,8 +83,9 @@ router.post('/mail/send', ah(async (req, res) => {
   const to = list(b.to, 'to'), cc = list(b.cc, 'cc'), bcc = list(b.bcc, 'bcc');
   if (!to.length) throw bad('to is required: an email address, or a list of them');
   if (to.length + cc.length + bcc.length > 20) throw bad('At most 20 recipients per email');
-  let subject, html, body;
+  let subject, html, body, params;
   if (b.template) {
+    params = b.data && typeof b.data === 'object' ? b.data : undefined;
     // { template: 'welcome', data: { name: 'Thabo', … } }: one of the app's templates (or a built-in one), filled in.
     const f = templates.fill(await templates.find(req.client, b.template), { company: req.client.name, ...(b.data && typeof b.data === 'object' ? b.data : {}) });
     subject = b.subject ? text(b.subject, 'subject', 300, true) : f.subject; html = f.html; body = f.text;
@@ -97,7 +98,7 @@ router.post('/mail/send', ah(async (req, res) => {
   if (!mail.enabled()) throw new ApiError(503, 'Email is not set up on this server. Add EMAIL_USER and EMAIL_PASS (a Gmail App Password), GMAIL_SCRIPT_URL, or RESEND_API_KEY on the server.');
   if (!allowSend(req.client.id)) { res.set('Retry-After', '600'); throw new ApiError(429, 'Too many emails from this app. Please try again later.'); }
   let r;
-  try { r = await mail.send({ to, cc: cc.length ? cc : undefined, bcc: bcc.length ? bcc : undefined, replyTo, subject, text: body, html: html || undefined }); }
+  try { r = await mail.send({ to, cc: cc.length ? cc : undefined, bcc: bcc.length ? bcc : undefined, replyTo, subject, text: body, html: html || undefined, params, emailjsTemplate: typeof b.emailjsTemplate === 'string' ? b.emailjsTemplate.slice(0, 60) : undefined }); }
   catch (e) { throw new ApiError(502, `The email was not sent: ${e.message}`); }
   const day = now().slice(0, 10);
   getStore().inc('_system:usage', { id: `${req.client.id}:${day}` }, 'emails', 1, { id: `${req.client.id}:${day}`, appId: req.client.id, day, createdAt: now() }).catch(() => {});
