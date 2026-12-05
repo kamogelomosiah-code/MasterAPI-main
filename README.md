@@ -234,6 +234,7 @@ Hugging Face stopped giving free accounts monthly credits on 15 October 2026, so
 | Provider | Cost | Set on the server | Example model |
 |---|---|---|---|
 | LLM7 | free, **no key** (on by default; messages go to llm7.io; `FREE_AI=off` turns it off) | nothing | `llm7:default`, `llm7:fast` |
+| xAI Grok | paid, your key; tried first when set | `XAI_API_KEY` (`XAI_MODEL`, default `grok-4.7`) | `xai:grok-4.7` |
 | Groq | free key | `GROQ_API_KEY` | `groq:llama-3.1-8b-instant` |
 | Google Gemini | free key | `GEMINI_API_KEY` | `gemini:gemini-flash-latest` |
 | OpenRouter | free key, `:free` models | `OPENROUTER_API_KEY` | `openrouter:meta-llama/llama-3.3-70b-instruct:free` |

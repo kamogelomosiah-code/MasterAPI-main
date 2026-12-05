@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const { setupEnv, mockServer, client } = require('./helpers');
 
-let server, base, dir, key, groq, llm7, hf, webSrc;
+let server, base, dir, key, groq, llm7, hf, webSrc, xai;
 const call = client(() => base);
 const calls = [];
 const reply = (res, text) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ choices: [{ message: { content: text } }] })); };
@@ -15,6 +15,7 @@ before(async () => {
     if (j.messages.at(-1).content === 'GROQ_DOWN') { res.writeHead(429, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"Rate limit reached"}}'); }
     reply(res, `groq says hi (${j.model})`);
   });
+  xai = await mockServer((req, b, res) => { const j = JSON.parse(b); calls.push({ to: 'xai', model: j.model, auth: req.headers.authorization }); reply(res, `grok here (${j.model})`); });
   llm7 = await mockServer((req, b, res) => { const j = JSON.parse(b); calls.push({ to: 'llm7', model: j.model, auth: req.headers.authorization }); reply(res, 'llm7 says hi'); });
   hf = await mockServer((req, b, res) => { calls.push({ to: 'hf' }); res.writeHead(402, { 'content-type': 'application/json' }); res.end('{"error":"You have exceeded your monthly included credits for Inference Providers."}'); });
   webSrc = await mockServer((req, b, res) => {
@@ -34,9 +35,9 @@ before(async () => {
   key = (await call('POST', '/api/admin/apps', { admin: true, body: { name: 'Free' } })).body.apiKey;
 });
 after(async () => {
-  for (const k of ['GROQ_API_KEY', 'GROQ_API_URL', 'LLM7_API_URL', 'DDG_API_URL', 'WIKIPEDIA_URL']) delete process.env[k];
+  for (const k of ['XAI_API_KEY', 'XAI_API_URL', 'GROQ_API_KEY', 'GROQ_API_URL', 'LLM7_API_URL', 'DDG_API_URL', 'WIKIPEDIA_URL']) delete process.env[k];
   process.env.FREE_AI = 'off'; process.env.AI_WEB_FALLBACK = 'off';
-  for (const s of [server, groq.server, llm7.server, hf.server, webSrc.server]) s.close();
+  for (const s of [server, groq.server, llm7.server, hf.server, webSrc.server, xai.server]) s.close();
   await require('../src/lib/store').getStore().close(); fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -104,4 +105,20 @@ test('web answer on request: model "web"', async () => {
   const r = await call('POST', '/api/v1/ai/chat', { key, body: { prompt: 'Tell me about Paris', model: 'web' } });
   assert.equal(r.body.model, 'web:wikipedia');
   assert.equal(require('../src/lib/webanswer').topic('What is the capital of France?'), 'capital of France');
+});
+
+test('xAI Grok: tried first when XAI_API_KEY is set, with grok-4.7 by default', async () => {
+  process.env.XAI_API_KEY = 'xai-test'; process.env.XAI_API_URL = xai.url + '/v1/chat/completions';
+  try {
+    const s = (await call('GET', '/api/v1/ai/status', { key })).body;
+    assert.deepEqual(s.models.slice(0, 2), ['deepseek-ai/DeepSeek-V4-Flash', 'xai:grok-4.7']);
+    calls.length = 0;
+    const r = await call('POST', '/api/v1/ai/chat', { key, body: { system: 'You are Grok.', prompt: 'What is the meaning of life?' } });
+    assert.equal(r.body.model, 'xai:grok-4.7');
+    assert.equal(r.body.reply, 'grok here (grok-4.7)');
+    assert.deepEqual(calls.map((c) => c.to), ['hf', 'xai']);
+    assert.equal(calls[1].auth, 'Bearer xai-test');
+    const p = (await call('GET', '/api/admin/ai/models', { admin: true })).body.providers.find((x) => x.id === 'xai');
+    assert.equal(p.ready, true);
+  } finally { delete process.env.XAI_API_KEY; delete process.env.XAI_API_URL; }
 });

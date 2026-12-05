@@ -701,7 +701,7 @@ const PANELS = {
           p.note && h('span', { class: 'muted', style: 'display:block;font-size:.8rem;color:#fcd34d' }, p.note)),
         p.free && h('span', { class: 'tag' }, 'free'),
         h('span', { class: 'tag ' + (p.ready ? 'ok' : '') }, p.ready ? 'Ready' : 'Not set'),
-        !p.ready && (p.keyless ? h('span', { class: 'muted', style: 'font-size:.8rem' }, 'Set FREE_AI=on to use it') : h('a', { class: 'btn small', href: p.signup, target: '_blank', rel: 'noopener' }, p.id === 'ollama' ? 'Get Ollama ↗' : 'Get a free key ↗'))))));
+        !p.ready && (p.keyless ? h('span', { class: 'muted', style: 'font-size:.8rem' }, 'Set FREE_AI=on to use it') : h('a', { class: 'btn small', href: p.signup, target: '_blank', rel: 'noopener' }, p.id === 'ollama' ? 'Get Ollama ↗' : p.free ? 'Get a free key ↗' : 'Get a key ↗'))))));
     const testOut = out();
     root.append(h('div', { class: 'row', style: 'margin-top:18px;align-items:center' },
       h('button', { class: 'btn', type: 'button', onclick: (e) => busy(e.target, async () => {

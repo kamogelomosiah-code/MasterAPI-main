@@ -78,7 +78,7 @@ function buildMessages(body) {
 // The console can change the list without a redeploy (saved in the database); otherwise HF_MODEL / HF_MODELS / the defaults.
 let saved = null;
 const SETTINGS = '_system:settings';
-const MODEL_ID = /^(?:(?:hf|groq|gemini|openrouter|cerebras|ollama|llm7):[\w./:-]{1,120}|[A-Za-z0-9][\w.-]{0,80}\/[\w.-]{1,100}(:[\w-]{1,40})?)$/;
+const MODEL_ID = /^(?:(?:hf|xai|groq|gemini|openrouter|cerebras|ollama|llm7):[\w./:-]{1,120}|[A-Za-z0-9][\w.-]{0,80}\/[\w.-]{1,100}(:[\w-]{1,40})?)$/;
 /** The models in use, in order. */
 const models = () => (saved && saved.length ? saved : config.aiModels());
 async function loadSettings() {
