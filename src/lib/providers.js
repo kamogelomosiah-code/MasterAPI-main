@@ -7,6 +7,9 @@ const env = process.env;
 const PROVIDERS = {
   hf: { name: 'Hugging Face', url: () => config.hfUrl, key: () => config.hfToken, envKey: 'HF_TOKEN', signup: 'https://huggingface.co/settings/tokens',
     note: 'Since 15 Oct 2026 free Hugging Face accounts have no monthly credits: calls need PRO or bought credits.' },
+  // xAI Grok (paid, your own key). When XAI_API_KEY is set, Grok is tried before the free providers.
+  xai: { name: 'xAI Grok', url: () => env.XAI_API_URL || 'https://api.x.ai/v1/chat/completions', key: () => env.XAI_API_KEY, envKey: 'XAI_API_KEY', signup: 'https://console.x.ai', preferred: true,
+    defaults: [env.XAI_MODEL || 'grok-4.7'] },
   groq: { name: 'Groq', url: () => env.GROQ_API_URL || 'https://api.groq.com/openai/v1/chat/completions', key: () => env.GROQ_API_KEY, envKey: 'GROQ_API_KEY', signup: 'https://console.groq.com/keys', free: true,
     defaults: ['llama-3.1-8b-instant', 'openai/gpt-oss-20b'] },
   gemini: { name: 'Google Gemini', url: () => env.GEMINI_API_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: () => env.GEMINI_API_KEY, envKey: 'GEMINI_API_KEY', signup: 'https://aistudio.google.com/apikey', free: true,
@@ -38,9 +41,10 @@ function endpoint(model) {
   if (provider === 'openrouter') headers['x-title'] = 'MasterAPI';
   return { provider, id, name: p.name, url: p.url(), headers };
 }
-/** The free models of every provider that is set up, best first. */
+/** The models of every provider that is set up, best first: your preferred paid provider (Grok), then the free ones. */
 function freeDefaults() {
   const out = [];
+  for (const [id, p] of Object.entries(PROVIDERS)) if (p.preferred && ready(id)) out.push(...p.defaults.map((m) => `${id}:${m}`));
   for (const [id, p] of Object.entries(PROVIDERS)) if (p.free && !p.keyless && ready(id)) out.push(...p.defaults.map((m) => `${id}:${m}`));
   if (ready('llm7')) out.push(...PROVIDERS.llm7.defaults.map((m) => `llm7:${m}`));
   return out;
