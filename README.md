@@ -49,10 +49,10 @@ Also available as an ES module (`import MasterAPI from 'https://YOUR-API/sdk.mjs
 npm install
 cp .env.example .env     # set MASTER_KEY and TOKEN_SECRET (and MONGODB_URI)
 npm start                # http://localhost:3000  — docs at /api/docs
-npm test                 # 112 end-to-end tests
+npm test                 # 125 end-to-end tests
 ```
 
-To run the tests against a real MongoDB, set `TEST_MONGODB_URI`. The tests use a throwaway database and drop it afterwards.
+To run the tests against a real MongoDB, set `TEST_MONGODB_URI` (e.g. `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test`). Every test file then uses a throwaway database. All of them pass on MongoDB 7.
 
 ### Deploy on Render
 
@@ -64,6 +64,8 @@ The repo has a `render.yaml`, so Render sets most of it up for you:
 4. When the deploy is live, open the service URL and sign in.
 
 5. For AI chat, add `HF_TOKEN`. For contact mail, add `RESEND_API_KEY` and `MAIL_TO`. The console's status line shows what is on.
+
+If `MASTER_KEY` or `TOKEN_SECRET` is missing in production, the server still starts, the console stays locked, and the sign-in page and `/api/health` say what to add.
 
 `CORS_ORIGINS` is `*` by default. Change it to your sites (comma-separated) once you know them. In production the server refuses to start without `MASTER_KEY` and `TOKEN_SECRET`, and refuses to start if `MONGODB_URI` is set but unreachable. If `MONGODB_URI` is not set at all, it still runs but keeps data in a file that is **lost on every restart**: it warns in the logs and `/api/health` shows `"persistent": false`. When it is set up properly, `/api/health` says `"storage":"mongodb"`.
 
@@ -77,7 +79,9 @@ The home page (`/`) is a simple console. Sign in with your `MASTER_KEY` to:
 - **Data** – browse collections, search, create, edit and delete documents
 - **Users** – see, disable or delete the people who signed up through an app
 - **Settings & counters** – edit key-value settings and counters
-- **Services** – choose which services each app can use (Data, User accounts, Settings & counters, Files, Documents, AI chat & writing, Contact mail, Web reader, Automation agent), see which ones still need setting up on the server, and use any of them right there: chat with the AI, upload and download files, read or extract a PDF/Word file, send a test contact message and read the inbox, read a web page, run or save an agent goal
+- **Services** – choose which services each app can use (Data, User accounts, Settings & counters, Files, Documents, AI chat & writing, Contact mail, Web reader, Encryption & hashing, IDs & QR codes, One-time codes, Automation agent), see which ones still need setting up on the server, and use any of them right there: chat with the AI, upload and download files, read or extract a PDF/Word file, send a test contact message and read the inbox, read a web page, run or save an agent goal
+
+**Attaching an app** is three steps on the Apps tab: type a name and press **Create & connect**, copy the key and the ready-made code (HTML, React/Vite, Node, Python, cURL or just the two settings), then press **Test connection**. **Connect** on any app shows the same again. Apps can have an icon (an emoji or a picture), and **Name & icon** in the sidebar changes the console's own name and icon (also used when you install the console on your phone's home screen).
 
 You can also add a user from the **Users** tab, and pick an app's services when you create it or later under **Details**. A service that is off answers `403` with a message that says how to turn it on.
 
@@ -222,6 +226,24 @@ curl -X POST $API/api/v1/agent/run -H "X-API-Key: $KEY" -H "Content-Type: applic
 ```
 
 `/web/fetch` returns the readable text, title and links of a web page (also JSON and PDFs). `/web/extract` turns a page into structured fields. `/agent/run` is a small agent: it picks one tool at a time (`web_fetch`, `http_request`, `list_files`, `read_file`, `write_file`, `finish`), sees the result and continues for at most 10 steps and ~85 seconds, then returns the answer and every step it took. Saved goals live under `/automations` (create once, `POST /automations/:id/run` whenever, from a cron service or a webhook). Safety: the web is **read-only** unless a run sets `allowWrites` *and* lists the hosts it may send data to (`allowHosts`); files can only be written inside `agent/`; text from web pages is treated as data, not instructions; private and internal network addresses are blocked on every redirect hop; one run at a time per app, 6 runs a minute. A 4-billion-parameter model is good at simple, well-described tasks (look something up, compare, summarise, fill a file) and will make mistakes on long or ambiguous ones, so check the `steps` it returns.
+
+### Streaming and choosing the AI model
+
+Add `"stream": true` to `/ai/chat` to get the reply as it is written (Server-Sent Events: `data: {"delta":"…"}` pieces, then `data: {"done":true,"reply":"…","model":"…"}`). From the client library: `await api.ai.stream('What is the capital of France?', (piece) => show(piece))`. It uses the same Hugging Face endpoint and format as `@huggingface/inference`'s `chatCompletionStream`, so any model your token can call works, for example `deepseek-ai/DeepSeek-V4-Flash`. Pick a model per request with `"model"`, or change the list and default for all apps in the console (**Services → AI chat & writing → Models**) without a redeploy. `HF_MODEL=deepseek-ai/DeepSeek-V4-Flash` on the server does the same.
+
+### Encryption & hashing, IDs & QR codes, one-time codes
+
+```bash
+curl -X POST $API/api/v1/crypto/encrypt -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d '{"text":"card 4111…"}'   # → { ciphertext }
+curl -X POST $API/api/v1/crypto/decrypt -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d '{"ciphertext":"v1.t.…"}'
+curl -X POST $API/api/v1/ids/sequence/invoice -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d '{"prefix":"INV-"}'   # → INV-0001
+curl -X POST $API/api/v1/otp/send -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d '{"to":"jo@example.com"}'
+curl -X POST $API/api/v1/otp/verify -H "X-API-Key: $KEY" -H "Content-Type: application/json" -d '{"to":"jo@example.com","code":"123456"}'
+```
+
+- **Encryption & hashing:** AES-256-GCM encrypt/decrypt for text or JSON, with a key per app (one app can never decrypt another's data); `hash` (SHA-256/512/384, SHA-1, MD5), `hmac`, `password/hash` and `password/verify` (scrypt), `random`. The server key is `ENCRYPTION_KEY` if you set it; otherwise one is made once and kept in the database. Do not change or lose it, or old ciphertexts can no longer be read.
+- **IDs & QR codes:** `GET /ids/uuid`, `GET /ids/short` (easy-to-read IDs), `POST /ids/sequence/:name` (INV-0001, INV-0002…), `GET /qr?text=…&format=svg|png` (an image) or `POST /qr` (a data URL).
+- **One-time codes:** 6-digit codes to confirm an email or phone. Emailed for you (needs mail set up), or returned with `"deliver":"none"` so you can send them by SMS. They last 10 minutes, allow 5 tries and work once.
 
 ### Contact mail
 

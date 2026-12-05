@@ -13,6 +13,9 @@ const SERVICES = [
   { id: 'ai', name: 'AI chat & writing', description: 'Chat, write, summarise, analyse, and make Word or PowerPoint files.', routes: ['/ai'], match: starts('/ai'), needs: 'ai' },
   { id: 'mail', name: 'Contact mail', description: 'Contact-form messages are saved and emailed to you.', routes: ['/mail'], match: starts('/mail'), needs: 'mail' },
   { id: 'web', name: 'Web reader', description: 'Read a web page, JSON or PDF from a link.', routes: ['/web'], match: starts('/web') },
+  { id: 'crypto', name: 'Encryption & hashing', description: 'Encrypt and decrypt text or JSON, hash, sign (HMAC), hash and check passwords, random secrets.', routes: ['/crypto'], match: starts('/crypto') },
+  { id: 'ids', name: 'IDs & QR codes', description: 'UUIDs, short readable IDs, numbered sequences (INV-0001) and QR code images.', routes: ['/ids', '/qr'], match: starts('/ids', '/qr') },
+  { id: 'otp', name: 'One-time codes', description: '6-digit codes to confirm an email or phone (sign-up, password reset). Emailed for you, or returned to send by SMS.', routes: ['/otp'], match: starts('/otp') },
   { id: 'agent', name: 'Automation agent', description: 'Give a goal; it reads the web and files and reports back. Save goals to run again.', routes: ['/agent', '/automations'], match: starts('/agent', '/automations'), needs: 'ai' },
 ];
 const IDS = SERVICES.map((s) => s.id);

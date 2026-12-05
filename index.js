@@ -5,6 +5,7 @@ const { createApp } = require('./src/app');
 
 (async () => {
   await initStore();
+  await require('./src/lib/ai').loadSettings();   // the model order saved from the console
   const server = createApp().listen(config.port, () => {
     console.log(`🚀 MasterAPI on http://localhost:${config.port}  (docs: /api/docs)`);
     if (!config.masterKey) console.warn('⚠️  MASTER_KEY not set — admin routes are disabled, so you cannot create apps.');

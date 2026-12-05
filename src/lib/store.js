@@ -190,10 +190,13 @@ class MongoStore {
     const r = await this.col(ns).deleteMany(toMongo(filter));
     return r.deletedCount;
   }
-  async namespaces(prefix) {
+  /** Namespaces with documents in them (like the JSON store). { includeEmpty: true } also returns empty ones, so a purge drops everything. */
+  async namespaces(prefix, { includeEmpty = false } = {}) {
     const p = this.name(prefix);
     const list = await this.db.listCollections({}, { nameOnly: true }).toArray();
-    return list.map((c) => c.name).filter((n) => n.startsWith(p)).map((n) => n.replace(/__/g, ':'));
+    const names = list.map((c) => c.name).filter((n) => n.startsWith(p));
+    const kept = includeEmpty ? names : (await Promise.all(names.map(async (n) => ((await this.db.collection(n).estimatedDocumentCount()) > 0 ? n : null)))).filter(Boolean);
+    return kept.map((n) => n.replace(/__/g, ':'));
   }
   async drop(ns) {
     return this.col(ns).drop().then(() => true, () => false);

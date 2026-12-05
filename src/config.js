@@ -23,14 +23,19 @@ const config = {
   hfUrl: env.HF_API_URL || 'https://router.huggingface.co/v1/chat/completions',
   /** Models tried in order: HF_MODEL first, then HF_MODELS (comma-separated), then these defaults. */
   // Small, free, good at following instructions and writing JSON (Apache-2.0): Qwen3 4B first, then smaller/larger Qwen and Llama as fallbacks.
-  hfModels: [env.HF_MODEL, ...(env.HF_MODELS || '').split(','), 'Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'meta-llama/Llama-3.2-3B-Instruct']
+  hfModels: [env.HF_MODEL, ...(env.HF_MODELS || '').split(','), 'Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'meta-llama/Llama-3.2-3B-Instruct', 'deepseek-ai/DeepSeek-V4-Flash']
     .map((m) => (m || '').trim()).filter((m, i, all) => m && all.indexOf(m) === i),
   hfTimeoutMs: Number(env.HF_TIMEOUT_MS) || 25000,
   /** Total time one chat request may take across all models. */
   aiDeadlineMs: Number(env.AI_DEADLINE_MS) || 55000,
+  /** How long one streamed reply may take in total. */
+  aiStreamMs: Number(env.AI_STREAM_MS) || 120000,
   aiPerMinute: Number(env.AI_PER_MINUTE) || 20,
   docsPerMinute: Number(env.DOCS_PER_MINUTE) || 20,
   writePerMinute: Number(env.WRITE_PER_MINUTE) || 15,
+
+  /** Server key for the encryption service. Optional: without it a key is made once and kept in the database. */
+  encryptionKey: env.ENCRYPTION_KEY || '',
 
   // --- File storage ---
   fileMaxBytes: Math.round(Number(env.FILE_MAX_MB || 10) * 1024 * 1024),
@@ -51,19 +56,23 @@ const config = {
   mailPerHour: Number(env.MAIL_PER_HOUR) || 30,
 };
 
+// Missing secrets in production: start anyway (so /setup and /api/health can say what is wrong), but keep the console locked.
+config.warnings = [];
 if (config.nodeEnv === 'production') {
-  for (const k of ['masterKey', 'tokenSecret']) {
-    if (!config[k] || config[k].length < 16) {
-      console.error(`❌ ${k === 'masterKey' ? 'MASTER_KEY' : 'TOKEN_SECRET'} must be set (16+ characters) in production.`);
-      process.exit(1);
-    }
+  if (!config.masterKey || config.masterKey.length < 16) {
+    config.masterKey = '';
+    config.warnings.push('MASTER_KEY is not set (or is shorter than 16 characters), so the console is locked. Add it in Render → your service → Environment, then redeploy.');
   }
+  if (!env.TOKEN_SECRET || env.TOKEN_SECRET.length < 16) {
+    config.warnings.push('TOKEN_SECRET is not set (16+ characters). User logins in your apps reset whenever the server restarts until you add it in Render → Environment.');
+    config.tokenSecret = '';
+  }
+  for (const w of config.warnings) console.error(`⚠️  ${w}`);
 }
 // Data in a file disappears when a host like Render restarts. Say so loudly instead of failing quietly.
-config.warnings = [];
 if (config.nodeEnv === 'production' && !config.mongoUri) {
   config.warnings.push('MONGODB_URI is not set: data is kept in a file and will be LOST when the server restarts.');
-  console.error(`⚠️  ${config.warnings[0]}`);
+  console.error(`⚠️  ${config.warnings[config.warnings.length - 1]}`);
 }
 if (!config.tokenSecret) {
   config.tokenSecret = require('crypto').randomBytes(32).toString('hex');

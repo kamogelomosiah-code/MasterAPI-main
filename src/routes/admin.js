@@ -13,7 +13,7 @@ router.post('/ai/test', ah(async (req, res) => {
   if (!ai.enabled()) return res.json({ ok: false, error: 'HF_TOKEN is not set on this server.', hint: 'Render → your service → Environment → add HF_TOKEN → Save, rebuild and deploy.' });
   const t0 = Date.now();
   try {
-    const r = await ai.chat({ messages: [{ role: 'user', content: 'Reply with one short friendly sentence saying you are ready.' }], models: require('../config').hfModels, maxTokens: 40, temperature: 0.3 });
+    const r = await ai.chat({ messages: [{ role: 'user', content: 'Reply with one short friendly sentence saying you are ready.' }], models: ai.models(), maxTokens: 40, temperature: 0.3 });
     res.json({ ok: true, model: r.model, reply: r.reply, ms: Date.now() - t0 });
   } catch (e) {
     res.json({ ok: false, error: e.message, attempts: e.details?.attempts, hint: e.details?.hfStatus ? 'Fix the token on huggingface.co, update HF_TOKEN in Render, then redeploy.' : 'Hugging Face may be busy. Try again in a minute.' });
@@ -22,6 +22,21 @@ router.post('/ai/test', ah(async (req, res) => {
 
 /** Every service an app can use, and whether this server is set up for it. */
 router.get('/services', (req, res) => res.json({ data: require('../lib/catalog').list() }));
+
+/** The AI models in use, in order (the first is the default). PUT { models: [...] } changes them without a redeploy; [] goes back to the server's defaults. */
+router.get('/ai/models', ah(async (req, res) => {
+  const ai = require('../lib/ai');
+  await ai.loadSettings();
+  res.json({ models: ai.models(), serverDefaults: require('../config').hfModels, configured: ai.enabled() });
+}));
+router.put('/ai/models', ah(async (req, res) => {
+  const ai = require('../lib/ai');
+  res.json({ models: await ai.saveModels((req.body || {}).models), serverDefaults: require('../config').hfModels });
+}));
+
+/** The console's name and icon. PUT { name?, icon?: data URL | null }. */
+router.get('/branding', ah(async (req, res) => res.json({ data: await require('../lib/branding').get() })));
+router.put('/branding', ah(async (req, res) => res.json({ data: await require('../lib/branding').set(req.body) })));
 
 router.get('/apps', ah(async (req, res) => res.json({ data: await apps.listApps() })));
 router.post('/apps', ah(async (req, res) => {

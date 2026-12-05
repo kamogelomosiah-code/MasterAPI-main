@@ -6,7 +6,7 @@ const config = require('../config');
 const catalog = require('./catalog');
 
 const NS = '_system:apps';
-const PUBLIC = ['id', 'name', 'description', 'keyPrefix', 'active', 'rateLimitPerMinute', 'allowedOrigins', 'webhookUrl', 'contactEmail', 'createdAt', 'updatedAt', 'lastUsedAt'];
+const PUBLIC = ['id', 'name', 'icon', 'description', 'keyPrefix', 'active', 'rateLimitPerMinute', 'allowedOrigins', 'webhookUrl', 'contactEmail', 'createdAt', 'updatedAt', 'lastUsedAt'];
 const view = (a) => a && { ...Object.fromEntries(PUBLIC.filter((k) => k in a).map((k) => [k, a[k]])), services: catalog.enabledFor(a) };
 
 function checkFields(body, partial) {
@@ -31,6 +31,12 @@ function checkFields(body, partial) {
     const e = String(body.contactEmail || '').trim();
     if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw bad('contactEmail must be a valid email address');
     out.contactEmail = e;
+  }
+  if ('icon' in body) {
+    // An emoji (or a few letters), or a small picture as a data: URL. '' or null removes it.
+    const v = body.icon == null ? '' : String(body.icon).trim();
+    if (!v || [...v].length <= 4 && !v.startsWith('data:')) out.icon = v;
+    else out.icon = require('./branding').checkImage(v, 150, 'icon');
   }
   if ('services' in body) {
     if (!Array.isArray(body.services)) throw bad(`services must be a list, e.g. ["data","files"]. Choose from: ${catalog.IDS.join(', ')}`);
@@ -91,7 +97,7 @@ async function deleteApp(id, { purge = false } = {}) {
   const n = await getStore().delete(NS, { id });
   if (!n) throw notFound('App not found');
   cache.clear();
-  if (purge) for (const ns of await getStore().namespaces(`app:${id}:`)) await getStore().drop(ns);
+  if (purge) for (const ns of await getStore().namespaces(`app:${id}:`, { includeEmpty: true })) await getStore().drop(ns);
   return true;
 }
 

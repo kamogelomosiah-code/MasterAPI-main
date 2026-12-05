@@ -83,7 +83,7 @@ async function extract(text, spec) {
   const ctx = { year: (text.match(/\b(20\d{2})\b/) || [])[1] };
   if (ai.enabled()) {
     try {
-      const { data, model } = await viaAi(name, schema, text, require('../config').hfModels, ctx, warnings);
+      const { data, model } = await viaAi(name, schema, text, require('./ai').models(), ctx, warnings);
       const empty = name === 'statement' && !data.transactions.length;
       if (!empty) return { data, method: 'ai', model, warnings };
       warnings.push('The AI found no transactions; tried simple rules instead.');

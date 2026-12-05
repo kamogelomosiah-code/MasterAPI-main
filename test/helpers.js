@@ -5,7 +5,7 @@ function setupEnv(extra = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'masterapi-'));
   Object.assign(process.env, {
     DATA_FILE: path.join(dir, 'store.json'), MASTER_KEY: 'test-master-key-123456', TOKEN_SECRET: 'test-token-secret-123456',
-    MONGODB_URI: '', RATE_LIMIT_PER_MINUTE: '1000', MONGODB_DB: `t_${Date.now()}`, ...extra,
+    MONGODB_URI: process.env.TEST_MONGODB_URI || '', RATE_LIMIT_PER_MINUTE: '1000', MONGODB_DB: `t_${Date.now()}`, ...extra,
   });
   return dir;
 }

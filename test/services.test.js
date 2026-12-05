@@ -49,9 +49,9 @@ test('health reports the services and honest storage status', async () => {
   const h = (await call('GET', '/api/health')).body;
   assert.equal(h.status, 'ok');
   assert.match(h.version, /^3\./);
-  assert.equal(h.persistent, false, 'file storage is not persistent');
+  assert.equal(h.persistent, Boolean(process.env.TEST_MONGODB_URI), 'only MongoDB storage is persistent');
   assert.equal(h.services.ai.configured, true);
-  assert.deepEqual(h.services.ai.models, ['bad/model', 'slow/model', 'Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'meta-llama/Llama-3.2-3B-Instruct']);
+  assert.deepEqual(h.services.ai.models, ['bad/model', 'slow/model', 'Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'meta-llama/Llama-3.2-3B-Instruct', 'deepseek-ai/DeepSeek-V4-Flash']);
   assert.equal(h.services.mail.configured, true);
   assert.ok(!JSON.stringify(h).includes('hf-test-token') && !JSON.stringify(h).includes('re_test'), 'no secrets in health');
 });

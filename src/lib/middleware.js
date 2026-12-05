@@ -6,7 +6,7 @@ const { ah, unauthorized, forbidden, ApiError } = require('./errors');
 
 /** Admin routes: Authorization: Bearer <MASTER_KEY> (or X-Master-Key). */
 const requireAdmin = (req, res, next) => {
-  if (!config.masterKey) return next(new ApiError(503, 'Admin is disabled. Set MASTER_KEY in the environment.'));
+  if (!config.masterKey) return next(new ApiError(503, 'Admin is disabled: MASTER_KEY is not set on the server (it needs 16+ characters). On Render: your service → Environment → add MASTER_KEY → Save, wait for the redeploy, then sign in with it.'));
   const given = req.get('x-master-key') || (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!given || !safeEqual(given, config.masterKey)) return next(unauthorized('Invalid master key'));
   next();
