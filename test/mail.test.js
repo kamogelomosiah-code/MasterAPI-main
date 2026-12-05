@@ -121,3 +121,49 @@ test('when SMTP is blocked (Render free plan), the Gmail script over HTTPS sends
   assert.equal(bad.status, 502);
   assert.match(bad.body.error, /Wrong secret/);
 });
+
+test('templates: fill-in fields are escaped, and sections show only with a value', () => {
+  const { render } = require('../src/lib/templates');
+  assert.equal(render('Hi {{name}}{{#vip}} (VIP){{/vip}}{{^vip}} (guest){{/vip}}', { name: '<b>Jo</b>', vip: true }), 'Hi &lt;b&gt;Jo&lt;/b&gt; (VIP)');
+  assert.equal(render('Hi {{user.name}}{{#vip}} (VIP){{/vip}}{{^vip}} (guest){{/vip}}', { user: { name: 'Jo' } }), 'Hi Jo (guest)');
+});
+
+test('templates: the OTP email uses the otp template, and an app can save its own', async () => {
+  process.env.SMTP_PORT = String(smtpPort); delete process.env.GMAIL_SCRIPT_URL; delete process.env.GMAIL_SCRIPT_SECRET;
+  require('../src/lib/mail');
+  const list = (await call('GET', '/api/v1/mail/templates', { key })).body.data;
+  assert.deepEqual(list.map((t) => t.name), ['otp', 'welcome', 'message']);
+  assert.ok(list[0].fields.includes('passcode'));
+  // Preview with sample data.
+  const p = (await call('POST', '/api/v1/mail/templates/otp/preview', { key, body: { data: { passcode: '123456', minutes: 15, time: '14:45', company: 'Acme <Ltd>' } } })).body;
+  assert.equal(p.subject, '123456 is your Acme <Ltd> code');
+  assert.match(p.html, /123456/);
+  assert.match(p.html, /Acme &lt;Ltd&gt;/);
+  assert.match(p.html, /until <b>14:45<\/b>/);
+  assert.doesNotMatch(p.html, /\{\{/);
+  // One-time code emails use it, with the app's company details.
+  const before = smtpMail.length;
+  await new Promise((r) => setTimeout(r, 10));
+  const o = await call('POST', '/api/v1/otp/send', { key, body: { to: 'ayanda@example.com', minutes: 15, company: 'Acme', website: 'https://acme.co.za' } });
+  assert.equal(o.status, 200, JSON.stringify(o.body));
+  assert.equal(smtpMail.length, before + 1);
+  const raw = smtpMail.at(-1).body.replace(/=\r?\n/g, '').replace(/=3D/g, '=');
+  assert.match(raw, /is your Acme code/);
+  assert.match(raw, /valid for <b>15 minutes<\/b>/);
+  assert.match(raw, /href="https:\/\/acme\.co\.za"/);
+  // Save your own template and send with it.
+  const saved = await call('PUT', '/api/v1/mail/templates/order-shipped', { key, body: { subject: 'Order {{order}} shipped', html: '<p>Hi {{name}}, order {{order}} is on its way.</p>' } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.deepEqual(saved.body.data.fields, ['order', 'name']);
+  const sent = await call('POST', '/api/v1/mail/send', { key, body: { template: 'order-shipped', to: 'jo@example.com', data: { name: 'Jo', order: '#1042' } } });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.match(smtpMail.at(-1).body, /Order #1042 shipped/);
+  // Your own "otp" replaces the built-in one; deleting it goes back.
+  await call('PUT', '/api/v1/mail/templates/otp', { key, body: { subject: 'Code: {{passcode}}', html: '<p>{{passcode}}</p>' } });
+  await call('POST', '/api/v1/otp/send', { key, body: { to: 'zola@example.com' } });
+  assert.match(smtpMail.at(-1).body, /Subject: Code: \d{6}/);
+  assert.equal((await call('DELETE', '/api/v1/mail/templates/otp', { key })).status, 200);
+  assert.equal((await call('DELETE', '/api/v1/mail/templates/welcome', { key })).status, 404);
+  assert.equal((await call('POST', '/api/v1/mail/send', { key, body: { template: 'nope', to: 'jo@example.com' } })).status, 404);
+  assert.equal((await call('PUT', '/api/v1/mail/templates/Bad Name', { key, body: { subject: 's', html: 'h' } })).status, 400);
+});

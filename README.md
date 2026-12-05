@@ -13,7 +13,7 @@ One backend for all your apps. Each app gets its own API key and its own separat
 - **Places & IP lookup** – coordinates for a place name; country and city for an IP
 - **Web reader & scraper** – read any page, or pick out text, links, prices and tables with CSS selectors
 - **Short links** – `your-api/s/sale` redirects anywhere and counts clicks
-- **Email** – send from your Gmail (`EMAIL_USER` + `EMAIL_PASS`, a Google App Password): `api.mail.send({ to, subject, html })`, plus contact forms and one-time codes. On Render's free plan, which blocks SMTP, deploy the small Gmail script shown in the console (`GMAIL_SCRIPT_URL`), or use Resend
+- **Email** – send from your Gmail (`EMAIL_USER` + `EMAIL_PASS`, a Google App Password): `api.mail.send({ to, subject, html })`, plus contact forms and one-time codes. Ready-made HTML templates (`otp`, `welcome`, `message`) with `{{fields}}`; each app can edit them or save its own in the console and send with `api.mail.sendTemplate('welcome', to, { name })`. On Render's free plan, which blocks SMTP, deploy the small Gmail script shown in the console (`GMAIL_SCRIPT_URL`), or use Resend
 - **Utilities** – 22 tools: check emails, phones, SA ID and card numbers; slugs, word counts, case; CSV ↔ JSON, units, Base64; time zones, public holidays, VAT, money format
 - **Your own functions** – the server owner writes JavaScript in the console (Functions tab); every app calls it with `POST /api/v1/fn/<name>`. Runs in a sandbox (10 s, 64 MB) with the app's data, AI, web and utilities
 - **Encryption, IDs & QR codes, one-time codes, files, documents, contact mail, automation agent**
