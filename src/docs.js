@@ -23,6 +23,9 @@ module.exports = {
     currency: ['GET /api/v1/currency/convert?from=USD&to=ZAR&amount=100 → {result, rate, date}', 'GET /api/v1/currency/rates?base=USD&symbols=ZAR,EUR', 'GET /api/v1/currency/list'],
     geo: ['GET /api/v1/geo/search?q=Pretoria&count=5 → places with lat/lon', 'GET /api/v1/geo/ip?ip=8.8.8.8 → {country, city, lat, lon, timezone, isp}'],
     scraper: ['POST /api/v1/web/scrape {url, select?: {name: "css" | ["css (all)"] | "a@href"}, items?: {selector, fields}, include?: ["meta","headings","links","images","tables","jsonld","contacts","text"]}'],
+    utils: ['GET /api/v1/utils — every utility with an example', 'POST /api/v1/utils/:group/:name {…} (or GET with the same fields as query) — e.g. validate/email, validate/phone, validate/za-id, text/slug, convert/units, convert/csv-to-json, time/holidays, money/vat'],
+    functions: ['GET /api/v1/fn — functions you can call', 'POST /api/v1/fn/:name {…input} → {data, ms}', 'Owner: GET /api/admin/functions, PUT /api/admin/functions/:name {code, description?, enabled?}, DELETE, POST /api/admin/functions/:name/test {appId, input, code?}'],
+    guide: 'Open /docs for the easy-to-read guide.',
     links: ['POST /api/v1/links {url, slug?} → {shortUrl}', 'GET /api/v1/links', 'GET|PATCH|DELETE /api/v1/links/:slug', 'GET /s/:slug — public redirect (counts clicks)'],
     data: [
       'GET /api/v1/data — your collections',

@@ -17,6 +17,8 @@ const SERVICES = [
   { id: 'currency', name: 'Currency exchange', description: 'Daily exchange rates and conversions for 30+ currencies (ZAR, USD, EUR…).', routes: ['/currency'], match: starts('/currency') },
   { id: 'geo', name: 'Places & IP lookup', description: 'Find a place’s coordinates, or the country and city of an IP address.', routes: ['/geo'], match: starts('/geo') },
   { id: 'links', name: 'Short links', description: 'Make short links (your-api/s/abc) that redirect anywhere, and count the clicks.', routes: ['/links'], match: starts('/links') },
+  { id: 'utils', name: 'Utilities', description: 'Check emails, phones, SA ID and card numbers; slugs, word counts, case; CSV ↔ JSON, units; time zones, public holidays, VAT, money format.', routes: ['/utils'], match: starts('/utils') },
+  { id: 'functions', name: 'Custom functions', description: 'Call functions the server owner wrote in the console: POST /fn/<name>.', routes: ['/fn'], match: starts('/fn') },
   { id: 'crypto', name: 'Encryption & hashing', description: 'Encrypt and decrypt text or JSON, hash, sign (HMAC), hash and check passwords, random secrets.', routes: ['/crypto'], match: starts('/crypto') },
   { id: 'ids', name: 'IDs & QR codes', description: 'UUIDs, short readable IDs, numbered sequences (INV-0001) and QR code images.', routes: ['/ids', '/qr'], match: starts('/ids', '/qr') },
   { id: 'otp', name: 'One-time codes', description: '6-digit codes to confirm an email or phone (sign-up, password reset). Emailed for you, or returned to send by SMS.', routes: ['/otp'], match: starts('/otp') },

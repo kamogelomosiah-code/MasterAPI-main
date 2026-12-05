@@ -13,7 +13,11 @@ One backend for all your apps. Each app gets its own API key and its own separat
 - **Places & IP lookup** – coordinates for a place name; country and city for an IP
 - **Web reader & scraper** – read any page, or pick out text, links, prices and tables with CSS selectors
 - **Short links** – `your-api/s/sale` redirects anywhere and counts clicks
+- **Utilities** – 22 tools: check emails, phones, SA ID and card numbers; slugs, word counts, case; CSV ↔ JSON, units, Base64; time zones, public holidays, VAT, money format
+- **Your own functions** – the server owner writes JavaScript in the console (Functions tab); every app calls it with `POST /api/v1/fn/<name>`. Runs in a sandbox (10 s, 64 MB) with the app's data, AI, web and utilities
 - **Encryption, IDs & QR codes, one-time codes, files, documents, contact mail, automation agent**
+
+**The guide:** open **`/docs`** on your API for step-by-step connection (JavaScript, Python, cURL, PHP, Flutter/Dart), saving and reading every kind of data, a full shop example, and every service and utility with examples.
 
 **Console accounts:** anyone can open the console, create an account, make apps, get their API keys and use every service visually. Each account sees only its own apps. The server owner signs in with `MASTER_KEY` (the "Server owner?" link) and sees every app and account. Set `SIGNUPS=off` to close sign-ups.
 

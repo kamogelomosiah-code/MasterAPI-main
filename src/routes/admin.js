@@ -97,6 +97,20 @@ router.delete('/apps/:id', ah(async (req, res) => {
   res.json({ deleted: true });
 }));
 
+// Custom functions: the owner writes them; every app can call them (POST /api/v1/fn/:name). Accounts can see the list.
+const functions = require('../lib/functions');
+router.get('/functions', ah(async (req, res) => res.json({ data: await functions.list(Boolean(req.admin)), example: req.admin ? functions.EXAMPLE : undefined })));
+router.put('/functions/:name', adminOnly, ah(async (req, res) => res.json({ data: await functions.save({ ...(req.body || {}), name: req.params.name }) })));
+router.delete('/functions/:name', adminOnly, ah(async (req, res) => { await functions.remove(req.params.name); res.json({ deleted: true }); }));
+/** Try a function as one of your apps: { appId, input, code? } (code: try unsaved code). */
+router.post('/functions/:name/test', ah(async (req, res) => {
+  const b = req.body || {};
+  if (b.code !== undefined && !req.admin) throw require('../lib/errors').forbidden('Only the server owner can run unsaved code');
+  const app = await ownApp(req, String(b.appId || ''));
+  try { res.json({ ok: true, ...(await functions.run(req.params.name, b.input || {}, app, b.code !== undefined ? { code: String(b.code) } : {})) }); }
+  catch (e) { if (e.status === 422) return res.json({ ok: false, error: e.message, logs: e.details?.logs || [], ms: e.details?.ms }); throw e; }
+}));
+
 // Server owner only: the accounts that signed up, and turning one off.
 router.get('/accounts', adminOnly, ah(async (req, res) => {
   const all = await apps.listApps();
