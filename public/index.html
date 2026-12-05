@@ -462,7 +462,7 @@ async function renderApps() {
   const status = hl && isAdmin() && h('div', { class: 'chips', id: 'service-status', style: 'margin-bottom:14px' },
     pill(hl.persistent, hl.persistent ? 'Storage: MongoDB' : 'Storage: file (lost on restart)', !hl.persistent),
     pill(hl.services.ai.configured, hl.services.ai.configured ? 'AI: on' : 'AI: off (add an AI key, e.g. OPENROUTER_API_KEY)'),
-    pill(hl.services.mail.configured, hl.services.mail.configured ? 'Mail: on' : 'Mail: off (add EMAIL_USER + EMAIL_PASS)'),
+    pill(hl.services.mail.configured, hl.services.mail.configured ? 'Mail: on' : 'Mail: off (add EmailJS or Gmail keys)'),
     h('span', { class: 'tag' }, 'v' + hl.version));
   const warn = isAdmin() && hl?.warnings?.length ? h('div', { class: 'card', style: 'border-color:#6b2222' }, hl.warnings.map((w) => h('p', { class: 'muted', style: 'margin:2px 0;color:#fecaca' }, '⚠ ' + w))) : null;
   root.append(
@@ -1070,6 +1070,7 @@ const PANELS = {
         h('div', { class: 'stack', style: 'margin-top:10px' },
           h('div', { class: 'list' }, st.providers.map((p) => h('div', { class: 'item' }, h('div', { class: 'info' }, h('b', {}, p.name), h('span', { class: 'muted', style: 'font-size:.82rem' }, p.ready ? 'Set up' : 'Add ' + p.env + ' on Render'), p.note && h('span', { class: 'muted', style: 'display:block;font-size:.8rem;color:#fcd34d' }, p.note)),
             h('span', { class: 'tag ' + (p.ready ? 'ok' : '') }, p.ready ? 'Ready' : 'Not set')))),
+          h('p', { class: 'muted' }, 'EmailJS (tried first, works on Render’s free plan): on emailjs.com turn on Account → Security → “Allow EmailJS API for non-browser applications”, then add EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY and EMAILJS_PRIVATE_KEY on Render. In the EmailJS template set “To Email” to {{email}}, and use {{subject}}, {{message}} or {{{html}}} (the full designed email), plus {{passcode}} and {{time}} for codes.'),
           h('p', { class: 'muted' }, 'Gmail: turn on 2-Step Verification in your Google account, make an App Password (myaccount.google.com/apppasswords), then add EMAIL_USER (your Gmail address) and EMAIL_PASS (the 16-letter app password) on Render. Render’s free plan blocks SMTP, so on the free plan also deploy the Gmail script below. It sends from the same Gmail over HTTPS.'),
           h('details', {}, h('summary', { style: 'cursor:pointer' }, 'The Gmail script (for Render’s free plan)'), h('pre', { style: 'max-height:340px' }, st.script), h('button', { class: 'btn small', type: 'button', onclick: () => copy(st.script) }, 'Copy script')),
           h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const b = e.submitter; busy(b, async () => { const x = await run(() => admin('/mail/test', { method: 'POST', body: { to: testTo.value.trim() } })); if (x) showOut(tr, x.ok ? `✓ Sent to ${x.to} via ${x.via}` : '✗ ' + x.error.replace(/; /g, '\n✗ ')); }); } },

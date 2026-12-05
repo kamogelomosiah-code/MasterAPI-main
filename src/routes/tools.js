@@ -183,7 +183,7 @@ router.post('/otp/send', ah(async (req, res) => {
     const data = { passcode: code, minutes, time, company: str(b.company, 80) || req.client.name, website: str(b.website), logoUrl: str(b.logoUrl), color: /^#[0-9a-f]{3,8}$/i.test(b.color || '') ? b.color : undefined };
     try {
       const f = templates.fill(await templates.find(req.client, b.template || 'otp'), Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)));
-      await mail.send({ to: t.to, subject: f.subject, text: f.text, html: f.html });
+      await mail.send({ to: t.to, subject: f.subject, text: f.text, html: f.html, params: { ...data, passcode: code, minutes, time }, emailjsTemplate: process.env.EMAILJS_OTP_TEMPLATE_ID || undefined });
     } catch (e) {
       await store.delete(otpNs(req), { id: t.id });
       if (e.status === 404) throw e;

@@ -1,4 +1,9 @@
 // Mail service: sends email through whichever of these is set up, trying them in order.
+//   0. EmailJS (emailjs.com) over HTTPS: EMAILJS_SERVICE_ID + EMAILJS_TEMPLATE_ID + EMAILJS_PUBLIC_KEY (+ EMAILJS_PRIVATE_KEY).
+//      Works on Render's free plan. Your EmailJS template decides how the email looks; the API passes it these fields:
+//      {{email}} (to), {{subject}}, {{message}} (plain text), {{{html}}} (the full HTML), {{reply_to}}, plus any template data
+//      such as {{passcode}} and {{time}} for one-time codes. In EmailJS: Account → Security → turn on
+//      "Allow EmailJS API for non-browser applications".
 //   1. Gmail (or any SMTP) with nodemailer: EMAIL_USER + EMAIL_PASS (a Gmail App Password). EMAIL_SERVICE (default gmail),
 //      or SMTP_HOST / SMTP_PORT for another provider. Note: Render's FREE plan blocks SMTP ports, so this only works on a
 //      paid Render plan or another host. On the free plan use 2 or 3.
@@ -10,6 +15,32 @@ const env = process.env;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const htmlToText = (h) => String(h).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|h\d|li|tr)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+
+// ---- 0. EmailJS ----
+const emailjsReady = () => Boolean(env.EMAILJS_SERVICE_ID && env.EMAILJS_TEMPLATE_ID && env.EMAILJS_PUBLIC_KEY);
+let emailjsLast = 0;   // EmailJS allows 1 request a second
+async function viaEmailjs(m) {
+  const wait = emailjsLast + 1050 - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  emailjsLast = Date.now();
+  const to = [].concat(m.to);
+  const params = {
+    ...(m.params || {}),
+    email: to.join(','), to_email: to.join(','), subject: m.subject, message: m.text || htmlToText(m.html || ''), html: m.html || '',
+    reply_to: m.replyTo || '', cc: m.cc ? [].concat(m.cc).join(',') : '', bcc: m.bcc ? [].concat(m.bcc).join(',') : '', from_name: env.MAIL_FROM_NAME || 'MasterAPI',
+  };
+  let r;
+  try {
+    r = await fetch(env.EMAILJS_API_URL || 'https://api.emailjs.com/api/v1.0/email/send', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({ service_id: env.EMAILJS_SERVICE_ID, template_id: m.emailjsTemplate || env.EMAILJS_TEMPLATE_ID, user_id: env.EMAILJS_PUBLIC_KEY, ...(env.EMAILJS_PRIVATE_KEY ? { accessToken: env.EMAILJS_PRIVATE_KEY } : {}), template_params: params }),
+    });
+  } catch (e) { throw new Error(`EmailJS did not answer (${e.name === 'TimeoutError' ? 'timed out' : e.message})`); }
+  if (r.ok) return;
+  const why = (await r.text().catch(() => '')).slice(0, 300);
+  if (/non-browser/i.test(why)) throw new Error('EmailJS: turn on Account → Security → "Allow EmailJS API for non-browser applications" in your EmailJS dashboard');
+  throw new Error(`EmailJS answered ${r.status}${why ? `: ${why}` : ''}`);
+}
 
 // ---- 1. SMTP (Gmail by default) ----
 const smtpReady = () => Boolean(env.EMAIL_USER && env.EMAIL_PASS);
@@ -65,6 +96,7 @@ async function viaResend(m) {
 }
 
 const PROVIDERS = [
+  { id: 'emailjs', name: 'EmailJS (works on Render free)', ready: emailjsReady, send: viaEmailjs, env: 'EMAILJS_SERVICE_ID + EMAILJS_TEMPLATE_ID + EMAILJS_PUBLIC_KEY + EMAILJS_PRIVATE_KEY' },
   { id: 'gmail', name: 'Gmail (SMTP)', ready: smtpReady, send: viaSmtp, env: 'EMAIL_USER + EMAIL_PASS' },
   { id: 'gmail-script', name: 'Gmail (Apps Script, works on Render free)', ready: scriptReady, send: viaScript, env: 'GMAIL_SCRIPT_URL + GMAIL_SCRIPT_SECRET' },
   { id: 'resend', name: 'Resend', ready: resendReady, send: viaResend, env: 'RESEND_API_KEY' },
@@ -80,7 +112,7 @@ async function send(m) {
     if (p.id === 'gmail' && smtpBlockedUntil > Date.now() && PROVIDERS.some((q) => q.id !== 'gmail' && q.ready())) { errors.push(`${p.name}: skipped (could not connect a moment ago)`); continue; }
     try { await p.send(m); return { provider: p.id }; } catch (e) { errors.push(e.message); }
   }
-  if (!errors.length) throw new Error('Email is not set up on this server. Add EMAIL_USER and EMAIL_PASS (Gmail), GMAIL_SCRIPT_URL, or RESEND_API_KEY');
+  if (!errors.length) throw new Error('Email is not set up on this server. Add EmailJS (EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY), EMAIL_USER and EMAIL_PASS (Gmail), GMAIL_SCRIPT_URL, or RESEND_API_KEY');
   throw new Error(errors.join('; '));
 }
 

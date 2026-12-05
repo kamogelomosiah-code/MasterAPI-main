@@ -111,7 +111,7 @@ test('when SMTP is blocked (Render free plan), the Gmail script over HTTPS sends
   assert.deepEqual([scriptMail.at(-1).to, scriptMail.at(-1).subject, scriptMail.at(-1).text], ['a@example.com,b@example.com', 'Receipt', 'Thanks!']);
   // The console shows what is set up, and the owner can send a test.
   const st = (await call('GET', '/api/admin/mail', { admin: true })).body;
-  assert.deepEqual(st.providers.map((p) => [p.id, p.ready]), [['gmail', true], ['gmail-script', true], ['resend', false]]);
+  assert.deepEqual(st.providers.map((p) => [p.id, p.ready]), [['emailjs', false], ['gmail', true], ['gmail-script', true], ['resend', false]]);
   assert.match(st.script, /function doPost/);
   assert.equal((await call('POST', '/api/admin/mail/test', { admin: true, body: { to: 'me@example.com' } })).body.via, 'gmail-script');
   assert.equal((await call('POST', '/api/admin/mail/test', { headers: { 'x-account-token': acct }, body: { to: 'me@example.com' } })).status, 403);
@@ -166,4 +166,46 @@ test('templates: the OTP email uses the otp template, and an app can save its ow
   assert.equal((await call('DELETE', '/api/v1/mail/templates/welcome', { key })).status, 404);
   assert.equal((await call('POST', '/api/v1/mail/send', { key, body: { template: 'nope', to: 'jo@example.com' } })).status, 404);
   assert.equal((await call('PUT', '/api/v1/mail/templates/Bad Name', { key, body: { subject: 's', html: 'h' } })).status, 400);
+});
+
+test('EmailJS: tried first when set up, with the fields your EmailJS template uses', async () => {
+  const got = [];
+  let mode = 'ok';
+  const ejs = await mockServer((req, b, res) => {
+    got.push(JSON.parse(b));
+    if (mode === 'blocked') { res.writeHead(403, { 'content-type': 'text/plain' }); return res.end('API calls are disabled for non-browser applications'); }
+    res.writeHead(200, { 'content-type': 'text/plain' }); res.end('OK');
+  });
+  Object.assign(process.env, { EMAILJS_SERVICE_ID: 'service_test', EMAILJS_TEMPLATE_ID: 'template_test', EMAILJS_PUBLIC_KEY: 'pub_key', EMAILJS_PRIVATE_KEY: 'priv_key', EMAILJS_API_URL: ejs.url + '/api/v1.0/email/send' });
+  try {
+    const r = await call('POST', '/api/v1/mail/send', { key, body: { to: 'jo@example.com', subject: 'Hi', html: '<p>Hello <b>Jo</b></p>' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.via, 'emailjs');
+    const p = got.at(-1);
+    assert.deepEqual([p.service_id, p.template_id, p.user_id, p.accessToken], ['service_test', 'template_test', 'pub_key', 'priv_key']);
+    assert.deepEqual([p.template_params.email, p.template_params.subject, p.template_params.message, p.template_params.html], ['jo@example.com', 'Hi', 'Hello Jo', '<p>Hello <b>Jo</b></p>']);
+    // One-time codes: the passcode and expiry time go to the template too.
+    const o = await call('POST', '/api/v1/otp/send', { key, body: { to: 'kamo@example.com', minutes: 15 } });
+    assert.equal(o.status, 200, JSON.stringify(o.body));
+    const q = got.at(-1).template_params;
+    assert.equal(q.email, 'kamo@example.com');
+    assert.match(q.passcode, /^\d{6}$/);
+    assert.equal(q.minutes, 15);
+    assert.ok(q.time);
+    assert.match(q.html, new RegExp(q.passcode));
+    // Server calls not allowed yet in EmailJS: a clear reason, and Gmail sends it instead.
+    mode = 'blocked';
+    process.env.GMAIL_SCRIPT_URL = script.url; process.env.GMAIL_SCRIPT_SECRET = 'script-secret';
+    const st = (await call('POST', '/api/admin/mail/test', { admin: true, body: { to: 'me@example.com' } })).body;
+    assert.ok(['gmail', 'gmail-script'].includes(st.via), JSON.stringify(st));
+    delete process.env.EMAIL_USER; delete process.env.GMAIL_SCRIPT_URL; delete process.env.GMAIL_SCRIPT_SECRET;
+    const fail = (await call('POST', '/api/admin/mail/test', { admin: true, body: { to: 'me@example.com' } })).body;
+    assert.equal(fail.ok, false);
+    assert.match(fail.error, /non-browser applications/);
+    process.env.EMAIL_USER = 'me@gmail.test';
+    assert.equal((await call('GET', '/api/admin/mail', { admin: true })).body.providers[0].id, 'emailjs');
+  } finally {
+    for (const k of ['EMAILJS_SERVICE_ID', 'EMAILJS_TEMPLATE_ID', 'EMAILJS_PUBLIC_KEY', 'EMAILJS_PRIVATE_KEY', 'EMAILJS_API_URL']) delete process.env[k];
+    ejs.server.close();
+  }
 });
