@@ -637,7 +637,7 @@ async function renderSettings() {
 }
 
 // ---------- Services: turn them on for an app, and use them from here ----------
-const svc = { open: '', prefix: '' };
+const svc = { open: '', prefix: '', template: '' };
 async function renderServices() {
   const root = clear($('#tab-services'));
   await run(loadApps);
@@ -677,6 +677,64 @@ function saveBlob({ blob, name }) {
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+
+/** Email templates: pick one, change it, preview it with sample data, save it for the app, copy the code. */
+async function emailTemplates(root, app) {
+  const r = await run(() => appApi('/mail/templates')); if (!r) return;
+  const box = h('div', { class: 'card', style: 'margin-top:18px' });
+  root.append(box);
+  let cur = r.data.find((t) => t.name === (svc.template || 'otp')) || r.data[0];
+  const draw = () => {
+    const pick = h('select', { onchange: () => { svc.template = pick.value; cur = r.data.find((t) => t.name === pick.value); draw(); } },
+      r.data.map((t) => h('option', { value: t.name, selected: t.name === cur.name }, `${t.name}${t.builtIn ? ' (built-in)' : t.overridesBuiltIn ? ' (your version)' : ''}`)));
+    const name = h('input', { value: cur.name, maxlength: 40, placeholder: 'e.g. order-shipped' });
+    const subject = h('input', { value: cur.subject });
+    const html = h('textarea', { class: 'code', spellcheck: false, style: 'min-height:260px' }); html.value = cur.html;
+    const data = h('textarea', { rows: 6, spellcheck: false }); data.value = JSON.stringify(cur.sample || Object.fromEntries(cur.fields.filter((f) => f !== 'subject').map((f) => [f, ''])), null, 2);
+    const frame = h('iframe', { sandbox: '', title: 'Email preview', style: 'width:100%;height:560px;border:1px solid var(--line);border-radius:12px;background:#fff' });
+    const subjOut = h('p', { class: 'muted', style: 'margin:0' });
+    const to = h('input', { type: 'email', placeholder: 'send it to…' });
+    const readData = () => { try { return JSON.parse(data.value || '{}'); } catch { toast('The sample data is not valid JSON', true); return null; } };
+    const preview = async () => {
+      const d = readData(); if (!d) return;
+      const p = await run(() => appApi('/mail/preview', { method: 'POST', body: { subject: subject.value, html: html.value, text: cur.text || undefined, data: d } }));
+      if (p) { frame.srcdoc = p.html; subjOut.textContent = 'Subject: ' + p.subject; }
+    };
+    const snippet = () => {
+      const d = readData() || {};
+      return cur.name === 'otp' && !name.value.trim().replace('otp', '')
+        ? `// Sends a 6-digit code in this template, and checks it later\nawait api.otp.send('jo@example.com', { company: ${JSON.stringify(d.company || app.name)}, website: ${JSON.stringify(d.website || '')}, logoUrl: ${JSON.stringify(d.logoUrl || '')}, minutes: ${Number(d.minutes) || 15} });\nconst ok = await api.otp.verify('jo@example.com', codeTheyTyped);`
+        : `await api.mail.sendTemplate(${JSON.stringify(name.value.trim() || cur.name)}, 'jo@example.com', ${JSON.stringify(d, null, 2)});\n\n// or: POST /api/v1/mail/send { "template": ${JSON.stringify(name.value.trim() || cur.name)}, "to": "jo@example.com", "data": { … } }`;
+    };
+    box.replaceChildren(
+      h('h3', {}, 'Email templates'),
+      h('p', { class: 'muted' }, 'HTML emails with {{fields}} that are filled in when you send. {{#field}}…{{/field}} only shows when the field has a value. Save one with the same name as a built-in (e.g. otp) to use your own version. One-time codes use the otp template.'),
+      h('div', { class: 'row' }, field('Template', pick, 'flex:1 1 200px'), h('p', { class: 'muted', style: 'flex:3 1 300px;margin:0;align-self:center' }, cur.description || '')),
+      h('div', { class: 'row' }, field('Save as (name)', name, 'flex:1 1 180px'), field('Subject', subject, 'flex:3 1 300px')),
+      h('div', { class: 'row', style: 'align-items:stretch' },
+        h('div', { class: 'stack', style: 'flex:1 1 380px;min-width:0' }, field('HTML', html), field('Sample data (JSON)', data),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn primary', type: 'button', onclick: preview }, 'Preview'),
+            h('button', { class: 'btn', type: 'button', onclick: async () => {
+              const d = readData(); if (!d) return;
+              const saved = await run(() => appApi('/mail/templates/' + encodeURIComponent(name.value.trim().toLowerCase()), { method: 'PUT', body: { subject: subject.value, html: html.value, text: cur.text || '', description: cur.description, sample: d } }), 'Template saved for ' + app.name);
+              if (saved) { svc.template = saved.data.name; renderServices(); }
+            } }, 'Save for this app'),
+            !cur.builtIn && h('button', { class: 'btn danger', type: 'button', onclick: () => confirmBox('Delete template?', cur.name, 'Delete', async () => {
+              if (!(await run(() => appApi('/mail/templates/' + cur.name, { method: 'DELETE' }), 'Deleted'))) return false; svc.template = ''; renderServices(); }) }, cur.overridesBuiltIn ? 'Go back to built-in' : 'Delete'),
+            h('button', { class: 'btn', type: 'button', onclick: () => copy(html.value) }, 'Copy HTML'),
+            h('button', { class: 'btn', type: 'button', onclick: () => copy(snippet()) }, 'Copy code for your app')),
+          (isAdmin() || !app.ownerId) && h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const d = readData(); if (!d) return; busy(e.submitter, async () => {
+            await run(async () => {
+              const p = await appApi('/mail/preview', { method: 'POST', body: { subject: subject.value, html: html.value, data: d } });
+              return appApi('/mail/send', { method: 'POST', body: { to: to.value.trim(), subject: p.subject, html: p.html, text: p.text } });
+            }, 'Sent');
+          }); } }, h('div', { style: 'flex:3 1 200px' }, to), h('button', { class: 'btn' }, 'Send a test'))),
+        h('div', { class: 'stack', style: 'flex:1 1 380px;min-width:0' }, subjOut, frame)));
+    preview();
+  };
+  draw();
+}
 
 /** Loads OpenRouter's free models and lets the owner put one first in the model list. */
 async function openrouterPicker(btn, list) {
@@ -1021,7 +1079,8 @@ const PANELS = {
     const subject = h('input', { value: 'Test message' }), message = h('textarea', { rows: 3, required: true }, 'Hello! This is a test from the MasterAPI console.');
     const go = h('button', { class: 'btn primary' }, 'Send test message');
     const res = out();
-    root.append(h('h3', { style: 'margin-top:18px' }, 'Contact form'), h('p', { class: 'muted' }, 'Sends a message the same way your contact form would. It is always saved; it is emailed when mail is set up and the app has a contact email (Apps → Details).'),
+    await emailTemplates(root, app);
+    root.append(h('h3', { style: 'margin-top:24px' }, 'Contact form'), h('p', { class: 'muted' }, 'Sends a message the same way your contact form would. It is always saved; it is emailed when mail is set up and the app has a contact email (Apps → Details).'),
       h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
         const r = await run(() => appApi('/mail/contact', { method: 'POST', body: { name: name.value, email: email.value, subject: subject.value, message: message.value } }));
         if (r) { showOut(res, r); renderInbox(); }

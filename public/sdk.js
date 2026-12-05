@@ -277,6 +277,9 @@
         contact: function (b) { return request('POST', '/mail/contact', b); },
         /** send({ to, subject, text | html, cc?, bcc?, replyTo? }) → { sent, via }. Server owner's apps only. */
         send: function (b) { return request('POST', '/mail/send', b); },
+        /** sendTemplate('welcome', 'jo@example.com', { name: 'Jo' }) → uses a saved or built-in template (otp, welcome, message) */
+        sendTemplate: function (name, to, data) { return request('POST', '/mail/send', { template: name, to: to, data: data || {} }); },
+        templates: function () { return request('GET', '/mail/templates').then(function (r) { return r.data; }); },
       },
     };
     return api;

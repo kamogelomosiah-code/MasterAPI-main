@@ -5,7 +5,7 @@
 //                          GET  /crypto/random?bytes=32&encoding=hex|base64url
 //   IDs & QR codes         GET  /ids/uuid?count=1   GET /ids/short?length=12&count=1   POST /ids/sequence/:name { prefix?, pad? } → INV-0001
 //                          GET  /qr?text=…&format=svg|png&size=256  (an image; use it as <img src>), or POST /qr { text, format?, size? } → { dataUrl }
-//   One-time codes         POST /otp/send { to, purpose?, deliver?: "email" | "none" }  POST /otp/verify { to, code, purpose? } → { valid }
+//   One-time codes         POST /otp/send { to, purpose?, deliver?: "email" | "none", minutes?, company?, website?, logoUrl?, color?, template?, timezone? }  POST /otp/verify { to, code, purpose? } → { valid }
 const crypto = require('crypto');
 const router = require('express').Router();
 const { ah, bad, ApiError } = require('../lib/errors');
@@ -174,12 +174,19 @@ router.post('/otp/send', ah(async (req, res) => {
   await store.delete(otpNs(req), { id: t.id });
   await store.insert(otpNs(req), [doc]);
   if (deliver === 'email') {
-    const app = req.client.name;
+    // Uses the "otp" email template: the app's own if it saved one (console → Services → Email → Templates), else the built-in one.
+    const templates = require('../lib/templates');
+    const tz = String(b.timezone || process.env.TIMEZONE || 'Africa/Johannesburg');
+    let time;
+    try { time = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }).format(new Date(doc.expiresAt)); } catch { time = new Date(doc.expiresAt).toUTCString(); }
+    const str = (v, max = 300) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+    const data = { passcode: code, minutes, time, company: str(b.company, 80) || req.client.name, website: str(b.website), logoUrl: str(b.logoUrl), color: /^#[0-9a-f]{3,8}$/i.test(b.color || '') ? b.color : undefined };
     try {
-      await mail.send({ to: t.to, subject: `${code} is your ${app} code`, text: `Your ${app} code is ${code}. It expires in ${minutes} minutes. If you did not ask for it, ignore this email.`,
-        html: `<div style="font-family:system-ui,sans-serif;max-width:480px;padding:20px"><p>Your code for <b>${app.replace(/[<>&"]/g, '')}</b>:</p><p style="font-size:32px;letter-spacing:6px;font-weight:700;margin:12px 0">${code}</p><p style="color:#555">It expires in ${minutes} minutes. If you did not ask for it, ignore this email.</p></div>` });
+      const f = templates.fill(await templates.find(req.client, b.template || 'otp'), Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)));
+      await mail.send({ to: t.to, subject: f.subject, text: f.text, html: f.html });
     } catch (e) {
       await store.delete(otpNs(req), { id: t.id });
+      if (e.status === 404) throw e;
       throw new ApiError(502, `The code could not be emailed: ${e.message}`);
     }
     return res.json({ sent: true, to: t.to, expiresAt: doc.expiresAt });

@@ -50,6 +50,24 @@ router.post('/mail/contact', ah(async (req, res) => {
   res.status(201).json({ ok: true, id: doc.id, saved: true, emailed: doc.emailed, ...(note ? { note } : {}) });
 }));
 
+// ---- Templates ----
+//   GET /mail/templates  ·  GET|PUT|DELETE /mail/templates/:name { subject, html, text?, description?, sample? }
+//   POST /mail/templates/:name/preview { data } (or POST /mail/preview { subject, html, data }) → { subject, html, text }
+const templates = require('../lib/templates');
+router.get('/mail/templates', ah(async (req, res) => res.json({ data: await templates.list(req.client) })));
+router.get('/mail/templates/:name', ah(async (req, res) => { const t = await templates.find(req.client, req.params.name); res.json({ data: (await templates.list(req.client)).find((x) => x.name === t.id) }); }));
+router.put('/mail/templates/:name', ah(async (req, res) => res.json({ data: await templates.save(req.client, req.params.name, req.body || {}) })));
+router.delete('/mail/templates/:name', ah(async (req, res) => { await templates.remove(req.client, req.params.name); res.json({ deleted: true }); }));
+router.post('/mail/templates/:name/preview', ah(async (req, res) => {
+  const t = await templates.find(req.client, req.params.name);
+  res.json(templates.fill(t, { company: req.client.name, ...((req.body || {}).data || t.sample || {}) }));
+}));
+router.post('/mail/preview', ah(async (req, res) => {
+  const b = req.body || {};
+  if (!b.html) throw bad('Send { subject, html, data }');
+  res.json(templates.fill({ subject: String(b.subject || ''), html: String(b.html).slice(0, 200000), text: b.text ? String(b.text) : '' }, { company: req.client.name, ...(b.data || {}) }));
+}));
+
 const allowSend = limiter(Number(process.env.MAIL_SEND_PER_HOUR) || 50, 3600e3);
 const list = (v, name) => {
   const a = (Array.isArray(v) ? v : String(v || '').split(',')).map((x) => String(x).trim()).filter(Boolean);
@@ -65,9 +83,16 @@ router.post('/mail/send', ah(async (req, res) => {
   const to = list(b.to, 'to'), cc = list(b.cc, 'cc'), bcc = list(b.bcc, 'bcc');
   if (!to.length) throw bad('to is required: an email address, or a list of them');
   if (to.length + cc.length + bcc.length > 20) throw bad('At most 20 recipients per email');
-  const subject = text(b.subject, 'subject', 300, true);
-  const html = typeof b.html === 'string' ? b.html.slice(0, 200000) : '';
-  const body = text(b.text, 'text', 100000, !html) || mail.htmlToText(html);
+  let subject, html, body;
+  if (b.template) {
+    // { template: 'welcome', data: { name: 'Thabo', … } }: one of the app's templates (or a built-in one), filled in.
+    const f = templates.fill(await templates.find(req.client, b.template), { company: req.client.name, ...(b.data && typeof b.data === 'object' ? b.data : {}) });
+    subject = b.subject ? text(b.subject, 'subject', 300, true) : f.subject; html = f.html; body = f.text;
+  } else {
+    subject = text(b.subject, 'subject', 300, true);
+    html = typeof b.html === 'string' ? b.html.slice(0, 200000) : '';
+    body = text(b.text, 'text', 100000, !html) || mail.htmlToText(html);
+  }
   const replyTo = b.replyTo ? list(b.replyTo, 'replyTo')[0] : undefined;
   if (!mail.enabled()) throw new ApiError(503, 'Email is not set up on this server. Add EMAIL_USER and EMAIL_PASS (a Gmail App Password), GMAIL_SCRIPT_URL, or RESEND_API_KEY on the server.');
   if (!allowSend(req.client.id)) { res.set('Retry-After', '600'); throw new ApiError(429, 'Too many emails from this app. Please try again later.'); }
