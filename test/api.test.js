@@ -13,6 +13,8 @@ process.env.TOKEN_SECRET = 'test-token-secret-123456';
 process.env.MONGODB_URI = process.env.TEST_MONGODB_URI || '';
 process.env.MONGODB_DB = `masterapi_test_${Date.now()}`;
 process.env.RATE_LIMIT_PER_MINUTE = '1000';
+process.env.FREE_AI = 'off';
+process.env.AI_WEB_FALLBACK = 'off';
 
 const { initStore, getStore } = require('../src/lib/store');
 const { createApp } = require('../src/app');

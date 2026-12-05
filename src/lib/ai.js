@@ -8,7 +8,10 @@ const MAX_MESSAGES = 20;
 const MAX_CONTENT = 6000;
 const MAX_TOTAL = 30000;
 
-const enabled = () => Boolean(config.hfToken);
+const providers = require('./providers');
+/** True when at least one model can be called (a token for Hugging Face, a free key, or the keyless free provider). */
+const enabled = () => models().some((m) => providers.ready(providers.parse(m).provider));
+const NOT_CONFIGURED = 'AI is not configured on this server. Add a free key (GROQ_API_KEY or GEMINI_API_KEY), turn on the free keyless provider (FREE_AI=on), or set HF_TOKEN.';
 
 /**
  * Message content is text, or (for models that can see images) the OpenAI / Hugging Face list form:
@@ -75,9 +78,9 @@ function buildMessages(body) {
 // The console can change the list without a redeploy (saved in the database); otherwise HF_MODEL / HF_MODELS / the defaults.
 let saved = null;
 const SETTINGS = '_system:settings';
-const MODEL_ID = /^[A-Za-z0-9][\w.-]{0,80}\/[\w.-]{1,100}(:[\w-]{1,40})?$/;
+const MODEL_ID = /^(?:(?:hf|groq|gemini|openrouter|cerebras|ollama|llm7):[\w./:-]{1,120}|[A-Za-z0-9][\w.-]{0,80}\/[\w.-]{1,100}(:[\w-]{1,40})?)$/;
 /** The models in use, in order. */
-const models = () => (saved && saved.length ? saved : config.hfModels);
+const models = () => (saved && saved.length ? saved : config.aiModels());
 async function loadSettings() {
   const { getStore } = require('./store');
   const d = await getStore().findOne(SETTINGS, { id: 'ai' }).catch(() => null);
@@ -89,7 +92,7 @@ async function saveModels(list) {
   if (!Array.isArray(list)) throw bad('models must be a list of Hugging Face model ids, e.g. ["deepseek-ai/DeepSeek-V4-Flash"]');
   const clean = [...new Set(list.map((m) => String(m || '').trim()).filter(Boolean))];
   const badOne = clean.find((m) => !MODEL_ID.test(m));
-  if (badOne) throw bad(`"${badOne}" does not look like a Hugging Face model id (owner/model, optionally :provider)`);
+  if (badOne) throw bad(`"${badOne}" does not look like a model id: use owner/model for Hugging Face (optionally :provider), or provider:model, e.g. groq:llama-3.1-8b-instant`);
   if (clean.length > 12) throw bad('Up to 12 models');
   const { getStore, now } = require('./store');
   const store = getStore();
@@ -107,25 +110,30 @@ function pickModels(requested) {
 }
 
 async function chat({ messages, models, maxTokens, temperature }) {
-  if (!enabled()) throw new ApiError(503, 'AI is not configured on this server. Set HF_TOKEN.');
+  if (!enabled()) throw new ApiError(503, NOT_CONFIGURED);
   const started = Date.now();
   const attempts = [];
+  const refused = new Map();   // provider → HTTP status: a refused key is refused for all its models
   for (const model of models) {
     const left = config.aiDeadlineMs - (Date.now() - started);
     if (left < 1500) {
       attempts.push({ model, error: 'skipped: out of time' });
       break;
     }
+    const ep = providers.endpoint(model);
+    if (!providers.ready(ep.provider)) { attempts.push({ model, error: `skipped: ${providers.PROVIDERS[ep.provider].envKey} is not set` }); continue; }
+    if (refused.has(ep.provider)) { attempts.push({ model, error: `skipped: ${ep.name} refused the key` }); continue; }
     try {
-      const r = await fetch(config.hfUrl, {
+      const r = await fetch(ep.url, {
         method: 'POST',
-        headers: { authorization: `Bearer ${config.hfToken}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature }),
+        headers: ep.headers,
+        body: JSON.stringify({ model: ep.id, messages, max_tokens: maxTokens, temperature }),
         signal: AbortSignal.timeout(Math.min(config.hfTimeoutMs, left)),
       });
       if (r.status === 401 || r.status === 403) {
-        // The same token would be refused for every model, so stop here.
-        throw tokenRefused(r.status, [...attempts, { model, error: `HTTP ${r.status}` }]);
+        refused.set(ep.provider, r.status);
+        attempts.push({ model, error: keyReason(ep, r.status) });
+        continue;
       }
       if (!r.ok) {
         attempts.push({ model, error: await hfReason(r) });
@@ -140,10 +148,22 @@ async function chat({ messages, models, maxTokens, temperature }) {
       attempts.push({ model, error: msg?.reasoning_content || msg?.reasoning ? 'only "thinking" came back, no answer (raise maxTokens)' : 'empty reply' });
     } catch (e) {
       if (e instanceof ApiError) throw e;
-      attempts.push({ model, error: e.name === 'TimeoutError' ? `timed out after ${Math.round(Math.min(config.hfTimeoutMs, left) / 1000)} s` : `could not reach ${new URL(config.hfUrl).host}` });
+      attempts.push({ model, error: e.name === 'TimeoutError' ? `timed out after ${Math.round(Math.min(config.hfTimeoutMs, left) / 1000)} s` : `could not reach ${hostOf(ep.url)}` });
     }
   }
-  throw allFailed(attempts);
+  throw failure(attempts, refused);
+}
+const hostOf = (u) => { try { return new URL(u).host; } catch { return u; } };
+/** Why a key was refused, in words. */
+function keyReason(ep, status) {
+  if (ep.provider !== 'hf') return `HTTP ${status}: ${ep.name} refused the key (check ${providers.PROVIDERS[ep.provider].envKey})`;
+  return status === 401 ? `HTTP 401: the Hugging Face token is wrong or was deleted` : `HTTP 403: the Hugging Face token may not call models (tick "Make calls to Inference Providers")`;
+}
+/** When every model failed: a refused Hugging Face token gets its own clear message (if nothing else was tried). */
+function failure(attempts, refused) {
+  const others = attempts.some((a) => !/^skipped/.test(a.error) && providers.parse(a.model).provider !== 'hf');
+  if (refused.has('hf') && !others) return tokenRefused(refused.get('hf'), attempts);
+  return allFailed(attempts);
 }
 
 /** Explains a refused token (the same token is refused for every model, so callers stop at once). */
@@ -160,11 +180,15 @@ function tokenRefused(status, attempts) {
  * once text has started, that model finishes the reply. `signal` stops it (e.g. when the caller hangs up).
  */
 async function chatStream({ messages, models: list, maxTokens, temperature, onDelta, signal }) {
-  if (!enabled()) throw new ApiError(503, 'AI is not configured on this server. Set HF_TOKEN.');
+  if (!enabled()) throw new ApiError(503, NOT_CONFIGURED);
   const started = Date.now();
   const attempts = [];
+  const refused = new Map();
   for (const model of list) {
     if (signal?.aborted) break;
+    const ep = providers.endpoint(model);
+    if (!providers.ready(ep.provider)) { attempts.push({ model, error: `skipped: ${providers.PROVIDERS[ep.provider].envKey} is not set` }); continue; }
+    if (refused.has(ep.provider)) { attempts.push({ model, error: `skipped: ${ep.name} refused the key` }); continue; }
     const ctrl = new AbortController();
     const stop = () => ctrl.abort();
     signal?.addEventListener('abort', stop);
@@ -172,13 +196,13 @@ async function chatStream({ messages, models: list, maxTokens, temperature, onDe
     const total = setTimeout(stop, config.aiStreamMs);
     let text = '';
     try {
-      const r = await fetch(config.hfUrl, {
+      const r = await fetch(ep.url, {
         method: 'POST',
-        headers: { authorization: `Bearer ${config.hfToken}`, 'content-type': 'application/json', accept: 'text/event-stream' },
-        body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature, stream: true }),
+        headers: { ...ep.headers, accept: 'text/event-stream' },
+        body: JSON.stringify({ model: ep.id, messages, max_tokens: maxTokens, temperature, stream: true }),
         signal: ctrl.signal,
       });
-      if (r.status === 401 || r.status === 403) throw tokenRefused(r.status, [...attempts, { model, error: `HTTP ${r.status}` }]);
+      if (r.status === 401 || r.status === 403) { refused.set(ep.provider, r.status); attempts.push({ model, error: keyReason(ep, r.status) }); continue; }
       if (!r.ok) { attempts.push({ model, error: await hfReason(r) }); continue; }
       if (!/event-stream/i.test(r.headers.get('content-type') || '')) {
         // A provider that ignores stream: true sends the whole reply at once.
@@ -211,16 +235,16 @@ async function chatStream({ messages, models: list, maxTokens, temperature, onDe
     } catch (e) {
       if (e instanceof ApiError) throw e;
       if (text) return { reply: text, model, ms: Date.now() - started, cut: true };   // stopped part-way: keep what arrived
-      attempts.push({ model, error: e.name === 'AbortError' || e.name === 'TimeoutError' ? 'timed out' : `could not reach ${new URL(config.hfUrl).host}` });
+      attempts.push({ model, error: e.name === 'AbortError' || e.name === 'TimeoutError' ? 'timed out' : `could not reach ${hostOf(ep.url)}` });
     } finally {
       clearTimeout(firstByte); clearTimeout(total);
       signal?.removeEventListener('abort', stop);
     }
   }
-  throw allFailed(attempts);
+  throw failure(attempts, refused);
 }
 
 /** Where the model list comes from: the console's saved list, or the server's HF_MODEL / HF_MODELS / defaults. */
 const modelSource = () => (saved && saved.length ? 'console' : 'server');
 
-module.exports = { enabled, buildMessages, pickModels, chat, chatStream, models, modelSource, loadSettings, saveModels };
+module.exports = { textOf, enabled, buildMessages, pickModels, chat, chatStream, models, modelSource, loadSettings, saveModels };

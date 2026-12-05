@@ -40,11 +40,11 @@ router.get('/services', (req, res) => res.json({ data: require('../lib/catalog')
 router.get('/ai/models', ah(async (req, res) => {
   const ai = require('../lib/ai');
   await ai.loadSettings();
-  res.json({ models: ai.models(), source: ai.modelSource(), serverDefaults: require('../config').hfModels, configured: ai.enabled() });
+  res.json({ models: ai.models(), source: ai.modelSource(), serverDefaults: require('../config').aiModels(), providers: require('../lib/providers').status(), webFallback: require('../lib/webanswer').enabled(), configured: ai.enabled() });
 }));
 router.put('/ai/models', ah(async (req, res) => {
   const ai = require('../lib/ai');
-  res.json({ models: await ai.saveModels((req.body || {}).models), serverDefaults: require('../config').hfModels });
+  res.json({ models: await ai.saveModels((req.body || {}).models), serverDefaults: require('../config').aiModels() });
 }));
 
 /** The console's name and icon. PUT { name?, icon?: data URL | null }. */

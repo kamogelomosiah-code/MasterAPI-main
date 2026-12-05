@@ -227,6 +227,24 @@ curl -X POST $API/api/v1/agent/run -H "X-API-Key: $KEY" -H "Content-Type: applic
 
 `/web/fetch` returns the readable text, title and links of a web page (also JSON and PDFs). `/web/extract` turns a page into structured fields. `/agent/run` is a small agent: it picks one tool at a time (`web_fetch`, `http_request`, `list_files`, `read_file`, `write_file`, `finish`), sees the result and continues for at most 10 steps and ~85 seconds, then returns the answer and every step it took. Saved goals live under `/automations` (create once, `POST /automations/:id/run` whenever, from a cron service or a webhook). Safety: the web is **read-only** unless a run sets `allowWrites` *and* lists the hosts it may send data to (`allowHosts`); files can only be written inside `agent/`; text from web pages is treated as data, not instructions; private and internal network addresses are blocked on every redirect hop; one run at a time per app, 6 runs a minute. A 4-billion-parameter model is good at simple, well-described tasks (look something up, compare, summarise, fill a file) and will make mistakes on long or ambiguous ones, so check the `steps` it returns.
 
+### Free AI
+
+Hugging Face stopped giving free accounts monthly credits on 15 October 2026, so the API now also talks to free providers. All of them use the same request; a model is written `provider:model`:
+
+| Provider | Cost | Set on the server | Example model |
+|---|---|---|---|
+| LLM7 | free, **no key** (on by default; messages go to llm7.io; `FREE_AI=off` turns it off) | nothing | `llm7:default`, `llm7:fast` |
+| Groq | free key | `GROQ_API_KEY` | `groq:llama-3.1-8b-instant` |
+| Google Gemini | free key | `GEMINI_API_KEY` | `gemini:gemini-flash-latest` |
+| OpenRouter | free key, `:free` models | `OPENROUTER_API_KEY` | `openrouter:meta-llama/llama-3.3-70b-instruct:free` |
+| Cerebras | free key | `CEREBRAS_API_KEY` | `cerebras:llama3.1-8b` |
+| Ollama | free, runs on your own machine | `OLLAMA_URL` | `ollama:llama3.2` |
+| Hugging Face | PRO or bought credits | `HF_TOKEN` | `Qwen/Qwen3-4B-Instruct-2507` |
+
+The order is: `HF_MODEL` / `HF_MODELS` / `AI_MODELS`, then every free provider that is set up, then the Hugging Face defaults. Change it in the console (Services → AI chat & writing), which also shows which providers are ready and links to their free keys.
+
+**Web answers.** If no model answers (or none is set up), `/ai/chat` answers simple questions from DuckDuckGo and Wikipedia, with `"model": "web:wikipedia"`, `sources` and a `note` saying why. Ask for it directly with `"model": "web"`. Turn it off per request with `"webFallback": false`, or with `AI_WEB_FALLBACK=off`. Writing, analysis, extraction and the agent still need a real model.
+
 ### Streaming and choosing the AI model
 
 Add `"stream": true` to `/ai/chat` to get the reply as it is written (Server-Sent Events: `data: {"delta":"…"}` pieces, then `data: {"done":true,"reply":"…","model":"…"}`). From the client library: `await api.ai.stream('What is the capital of France?', (piece) => show(piece))`. It uses the same Hugging Face endpoint and format as `@huggingface/inference`'s `chatCompletionStream`, so any model your token can call works, for example `deepseek-ai/DeepSeek-V4-Flash`. Messages can also carry images, in the same form as the Hugging Face router (`content: [{"type":"text","text":"Describe this"},{"type":"image_url","image_url":{"url":"https://…"}}]`) for models that can see, such as `Qwen/Qwen4-35B-A3B:cheapest`. When a model fails, the error says why for each model tried (Hugging Face's own message), and **Test every model** in the console checks them all at once. Pick a model per request with `"model"`, or change the list and default for all apps in the console (**Services → AI chat & writing → Models**) without a redeploy. `HF_MODEL=deepseek-ai/DeepSeek-V4-Flash` on the server does the same.
