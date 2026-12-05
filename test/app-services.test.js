@@ -6,7 +6,7 @@ const { setupEnv, client } = require('./helpers');
 
 let server, base, dir;
 const call = client(() => base);
-const ALL = ['data', 'accounts', 'settings', 'files', 'docs', 'ai', 'mail', 'web', 'crypto', 'ids', 'otp', 'agent'];
+const ALL = ['data', 'accounts', 'settings', 'files', 'docs', 'ai', 'mail', 'web', 'weather', 'currency', 'geo', 'links', 'crypto', 'ids', 'otp', 'agent'];
 
 before(async () => {
   dir = setupEnv({ HF_TOKEN: '', RESEND_API_KEY: '' });
@@ -22,7 +22,7 @@ test('the service catalog lists every service and says which need setup', async 
   assert.deepEqual(r.body.data.map((s) => s.id), ALL);
   const ai = r.body.data.find((s) => s.id === 'ai');
   assert.equal(ai.ready, false);
-  assert.match(ai.hint, /HF_TOKEN/);
+  assert.match(ai.hint, /AI key/);
   assert.equal(r.body.data.find((s) => s.id === 'data').ready, true);
   assert.equal((await call('GET', '/api/admin/services')).status, 401);
 });

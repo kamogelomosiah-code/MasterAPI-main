@@ -1,14 +1,26 @@
-// Admin: manage the apps that may use this API. Protected by MASTER_KEY.
+// The console's API: manage apps and their keys.
+// The server owner (MASTER_KEY) sees every app; a signed-in account (X-Account-Token) sees and changes only its own apps.
 const router = require('express').Router();
-const { ah } = require('../lib/errors');
-const { requireAdmin } = require('../lib/middleware');
+const { ah, bad, notFound } = require('../lib/errors');
+const { requireConsole, adminOnly } = require('../lib/middleware');
 const apps = require('../lib/apps');
+const accounts = require('../lib/accounts');
 const { getStore } = require('../lib/store');
 
-router.use(requireAdmin);
+router.use(requireConsole);
+
+/** Who is signed in: { role: 'admin' } or { role: 'account', account }. */
+router.get('/whoami', (req, res) => res.json(req.admin ? { role: 'admin' } : { role: 'account', account: req.account }));
+
+/** An app the caller may manage (404 for someone else's app, so ids can't be probed). */
+async function ownApp(req, id) {
+  const a = await apps.getApp(id);
+  if (!req.admin && a.ownerId !== req.account.id) throw notFound('App not found');
+  return a;
+}
 
 /** Sends one tiny chat through Hugging Face, so you know AI really works (and why not, if it doesn't). */
-router.post('/ai/test', ah(async (req, res) => {
+router.post('/ai/test', adminOnly, ah(async (req, res) => {
   const ai = require('../lib/ai');
   if (!ai.enabled()) return res.json({ ok: false, error: 'HF_TOKEN is not set on this server.', hint: 'Render → your service → Environment → add HF_TOKEN → Save, rebuild and deploy.' });
   // { all: true }: try every model on its own, at the same time, and report each one.
@@ -42,35 +54,54 @@ router.get('/ai/models', ah(async (req, res) => {
   await ai.loadSettings();
   res.json({ models: ai.models(), source: ai.modelSource(), serverDefaults: require('../config').aiModels(), providers: require('../lib/providers').status(), webFallback: require('../lib/webanswer').enabled(), configured: ai.enabled() });
 }));
-router.put('/ai/models', ah(async (req, res) => {
+router.put('/ai/models', adminOnly, ah(async (req, res) => {
   const ai = require('../lib/ai');
   res.json({ models: await ai.saveModels((req.body || {}).models), serverDefaults: require('../config').aiModels() });
 }));
 
+/** OpenRouter's free models, so the console can offer them as a list to pick from. */
+router.get('/ai/openrouter-models', ah(async (req, res) => {
+  try { res.json({ data: await require('../lib/providers').openrouterFree(), ready: require('../lib/providers').ready('openrouter') }); }
+  catch (e) { res.status(502).json({ error: `Could not load OpenRouter's model list (${e.message}). Type a model id instead, e.g. openrouter:openrouter/free.` }); }
+}));
+
 /** The console's name and icon. PUT { name?, icon?: data URL | null }. */
 router.get('/branding', ah(async (req, res) => res.json({ data: await require('../lib/branding').get() })));
-router.put('/branding', ah(async (req, res) => res.json({ data: await require('../lib/branding').set(req.body) })));
+router.put('/branding', adminOnly, ah(async (req, res) => res.json({ data: await require('../lib/branding').set(req.body) })));
 
-router.get('/apps', ah(async (req, res) => res.json({ data: await apps.listApps() })));
+router.get('/apps', ah(async (req, res) => res.json({ data: await apps.listApps(req.admin ? {} : { ownerId: req.account.id }) })));
 router.post('/apps', ah(async (req, res) => {
-  const { app, apiKey } = await apps.createApp(req.body || {});
+  if (!req.admin && (await apps.listApps({ ownerId: req.account.id })).length >= accounts.maxApps()) throw bad(`You can have up to ${accounts.maxApps()} apps. Delete one first.`);
+  const { app, apiKey } = await apps.createApp(req.body || {}, { ownerId: req.admin ? undefined : req.account.id });
   res.status(201).json({ data: app, apiKey, note: 'Save this API key now — it is not shown again.' });
 }));
 router.get('/apps/:id', ah(async (req, res) => {
-  const app = await apps.getApp(req.params.id);
+  const app = await ownApp(req, req.params.id);
   const store = getStore();
   const collections = (await store.namespaces(`app:${app.id}:`)).map((ns) => ns.split(':')[2]).filter((c) => !c.startsWith('_'));
   const usage = await store.find('_system:usage', { appId: app.id }, { sort: [['day', -1]], limit: 30 });
   res.json({ data: { ...apps.view(app), webhookSecret: app.webhookSecret, collections, usage: usage.map((u) => ({ day: u.day, requests: u.requests, aiChats: u.aiChats || 0 })) } });
 }));
-router.patch('/apps/:id', ah(async (req, res) => res.json({ data: await apps.updateApp(req.params.id, req.body || {}) })));
+router.patch('/apps/:id', ah(async (req, res) => {
+  await ownApp(req, req.params.id);
+  res.json({ data: await apps.updateApp(req.params.id, req.body || {}, { admin: Boolean(req.admin) }) });
+}));
 router.post('/apps/:id/rotate-key', ah(async (req, res) => {
+  await ownApp(req, req.params.id);
   const { app, apiKey } = await apps.rotateKey(req.params.id);
   res.json({ data: app, apiKey, note: 'The old key stops working immediately.' });
 }));
 router.delete('/apps/:id', ah(async (req, res) => {
+  await ownApp(req, req.params.id);
   await apps.deleteApp(req.params.id, { purge: req.query.purge === 'true' });
   res.json({ deleted: true });
 }));
+
+// Server owner only: the accounts that signed up, and turning one off.
+router.get('/accounts', adminOnly, ah(async (req, res) => {
+  const all = await apps.listApps();
+  res.json({ data: (await accounts.list()).map((a) => ({ ...a, apps: all.filter((x) => x.ownerId === a.id).length })), signups: accounts.signupsOpen() });
+}));
+router.patch('/accounts/:id', adminOnly, ah(async (req, res) => res.json({ data: await accounts.setDisabled(req.params.id, (req.body || {}).disabled) })));
 
 module.exports = router;

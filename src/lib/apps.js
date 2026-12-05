@@ -6,10 +6,10 @@ const config = require('../config');
 const catalog = require('./catalog');
 
 const NS = '_system:apps';
-const PUBLIC = ['id', 'name', 'icon', 'description', 'keyPrefix', 'active', 'rateLimitPerMinute', 'allowedOrigins', 'webhookUrl', 'contactEmail', 'createdAt', 'updatedAt', 'lastUsedAt'];
+const PUBLIC = ['id', 'ownerId', 'name', 'icon', 'description', 'keyPrefix', 'active', 'rateLimitPerMinute', 'allowedOrigins', 'webhookUrl', 'contactEmail', 'createdAt', 'updatedAt', 'lastUsedAt'];
 const view = (a) => a && { ...Object.fromEntries(PUBLIC.filter((k) => k in a).map((k) => [k, a[k]])), services: catalog.enabledFor(a) };
 
-function checkFields(body, partial) {
+function checkFields(body, partial, { admin = true } = {}) {
   const out = {};
   if (!partial || 'name' in body) {
     const name = String(body.name || '').trim();
@@ -21,6 +21,8 @@ function checkFields(body, partial) {
   if ('rateLimitPerMinute' in body) {
     const n = Number(body.rateLimitPerMinute);
     if (!Number.isInteger(n) || n < 1 || n > 100000) throw bad('rateLimitPerMinute must be 1–100000');
+    // Accounts can lower their limit, not raise it past the server's default (only the server owner can).
+    if (!admin && n > config.defaultRateLimitPerMinute) throw bad(`rateLimitPerMinute can be at most ${config.defaultRateLimitPerMinute} (ask the server owner for more)`);
     out.rateLimitPerMinute = n;
   }
   if ('allowedOrigins' in body) {
@@ -52,8 +54,8 @@ function checkFields(body, partial) {
   return out;
 }
 
-async function createApp(body) {
-  const fields = checkFields(body, false);
+async function createApp(body, { ownerId } = {}) {
+  const fields = checkFields(body, false, { admin: !ownerId });
   const { key, hash, prefix } = newApiKey();
   const app = {
     id: newId(),
@@ -64,6 +66,7 @@ async function createApp(body) {
     webhookUrl: '',
     contactEmail: '',
     ...fields,
+    ...(ownerId ? { ownerId } : {}),
     keyHash: hash,
     keyPrefix: prefix,
     webhookSecret: require('crypto').randomBytes(24).toString('hex'),
@@ -74,14 +77,14 @@ async function createApp(body) {
   return { app: { ...view(app), webhookSecret: app.webhookSecret }, apiKey: key };
 }
 
-const listApps = async () => (await getStore().find(NS, {}, { limit: 1000 })).map(view);
+const listApps = async (filter = {}) => (await getStore().find(NS, filter, { limit: 1000 })).map(view);
 async function getApp(id) {
   const a = await getStore().findOne(NS, { id });
   if (!a) throw notFound('App not found');
   return a;
 }
-async function updateApp(id, body) {
-  const a = await getStore().update(NS, { id }, { ...checkFields(body, true), updatedAt: now() });
+async function updateApp(id, body, opts) {
+  const a = await getStore().update(NS, { id }, { ...checkFields(body, true, opts), updatedAt: now() });
   if (!a) throw notFound('App not found');
   cache.clear();
   return view(a);
@@ -97,6 +100,7 @@ async function deleteApp(id, { purge = false } = {}) {
   const n = await getStore().delete(NS, { id });
   if (!n) throw notFound('App not found');
   cache.clear();
+  await getStore().delete('_system:links', { appId: id });
   if (purge) for (const ns of await getStore().namespaces(`app:${id}:`, { includeEmpty: true })) await getStore().drop(ns);
   return true;
 }

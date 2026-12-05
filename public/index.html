@@ -102,19 +102,29 @@
 </head>
 <body>
 
-<!-- Sign in -->
+<!-- Sign in / create an account -->
 <div id="login" class="login hidden">
-  <form class="card" id="loginForm">
+  <div class="card">
     <h1 class="iconrow"><img class="brandIcon" src="/icon" alt="" width="40" height="40" style="border-radius:10px"><span class="brandName">Master<span>API</span></span></h1>
+    <p class="muted" style="margin:0 0 16px">One backend for all your apps: data, users, files, AI, weather, currency, scraping and more. Create an app, get its key, and use every service from here or from your code.</p>
     <div id="loginWarn"></div>
-    <p class="muted" style="margin:0 0 18px">Enter your admin key (the <code>MASTER_KEY</code> set on the server).</p>
-    <label for="mk">Master key</label>
-    <input id="mk" type="password" autocomplete="current-password" required>
-    <p id="loginErr" class="muted" style="color:var(--bad);min-height:1.4em;margin:8px 0"></p>
-    <button class="btn primary" style="width:100%" id="loginBtn">Sign in</button>
-    <p class="muted" style="margin:14px 0 0;font-size:.8rem">The key is kept in this tab only and is forgotten when you close it.</p>
-    <p style="margin:14px 0 0;font-size:.9rem"><a href="/setup">New here? Set up step by step →</a></p>
-  </form>
+    <div class="chips" id="authTabs" style="margin-bottom:16px">
+      <button type="button" data-mode="signin" class="on">Sign in</button>
+      <button type="button" data-mode="signup">Create account</button>
+    </div>
+    <form id="loginForm" class="stack">
+      <div id="nameRow" class="hidden"><label for="acName">Your name</label><input id="acName" autocomplete="name" maxlength="80" placeholder="optional"></div>
+      <div id="emailRow"><label for="acEmail">Email</label><input id="acEmail" type="email" autocomplete="email" required></div>
+      <div id="pwRow"><label for="acPw">Password</label><input id="acPw" type="password" autocomplete="current-password" required minlength="8"><p id="pwHint" class="muted hidden" style="margin:4px 0 0;font-size:.78rem">8+ characters, with a letter and a number.</p></div>
+      <div id="mkRow" class="hidden"><label for="mk">Master key (the <code>MASTER_KEY</code> set on the server)</label><input id="mk" type="password" autocomplete="off"></div>
+      <p id="loginErr" class="muted" style="color:var(--bad);min-height:1.4em;margin:4px 0"></p>
+      <button class="btn primary" style="width:100%" id="loginBtn">Sign in</button>
+    </form>
+    <p class="muted" style="margin:16px 0 0;font-size:.8rem;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <a href="/api/docs" target="_blank" rel="noopener">API reference</a>
+      <a href="#" id="ownerLink">Server owner? Use the master key</a>
+    </p>
+  </div>
 </div>
 
 <!-- Console -->
@@ -126,10 +136,13 @@
     <button data-tab="users">Users</button>
     <button data-tab="settings">Settings &amp; counters</button>
     <button data-tab="services">Services</button>
+    <button data-tab="accounts" class="adminOnly hidden">Accounts</button>
     <div class="sp"></div>
+    <div class="status" id="who" style="overflow-wrap:anywhere"></div>
     <div class="status"><span class="dot" id="dot"></span><span id="st">Checking…</span></div>
-    <button id="setupLink" onclick="location.href='/setup'">Setup guide &amp; connect an app</button>
-    <button id="branding">Name &amp; icon</button>
+    <button id="setupLink" class="adminOnly hidden" onclick="location.href='/setup'">Server setup guide</button>
+    <button id="branding" class="adminOnly hidden">Name &amp; icon</button>
+    <button id="password" class="accountOnly hidden">Change password</button>
     <button id="docs">API reference ↗</button>
     <button id="logout">Sign out</button>
   </nav>
@@ -139,6 +152,7 @@
     <section id="tab-users" class="hidden"></section>
     <section id="tab-settings" class="hidden"></section>
     <section id="tab-services" class="hidden"></section>
+    <section id="tab-accounts" class="hidden"></section>
   </main>
 </div>
 
@@ -170,12 +184,18 @@ function toast(msg, err) {
 const fmtDate = (s) => (s ? new Date(s).toLocaleString() : '');
 
 // ---------- API ----------
-const state = { key: '', apps: [], appId: '', collection: '', tab: 'apps' };
-try { state.key = sessionStorage.getItem('mk') || ''; state.appId = sessionStorage.getItem('app') || ''; } catch {}
+// Who is signed in: an account (anyone can sign up; sees its own apps) or the server owner (master key; sees every app).
+const state = { auth: null, account: null, apps: [], appId: '', collection: '', tab: 'apps' };
+try {
+  state.auth = JSON.parse(localStorage.getItem('auth') || 'null') || (sessionStorage.getItem('mk') ? { kind: 'admin', token: sessionStorage.getItem('mk') } : null);
+  state.appId = localStorage.getItem('app') || '';
+} catch {}
+const isAdmin = () => state.auth?.kind === 'admin';
+const authHeaders = () => (!state.auth ? {} : isAdmin() ? { 'X-Master-Key': state.auth.token } : { 'X-Account-Token': state.auth.token });
 
 // body: JSON to send. file: a File/Blob sent as the raw body (uploads). blob: true returns { blob, name } (downloads).
 async function request(path, { method = 'GET', body, app, file, blob } = {}) {
-  const headers = { 'X-Master-Key': state.key };
+  const headers = { ...authHeaders() };
   let payload;
   if (file) { headers['Content-Type'] = !file.type || /json/i.test(file.type) ? 'application/octet-stream' : file.type; if (file.name) headers['X-Filename'] = encodeURIComponent(file.name); payload = file; }
   else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
@@ -222,14 +242,14 @@ function appPicker(onchange) {
     state.apps.length ? state.apps.map((a) => h('option', { value: a.id, selected: a.id === state.appId }, a.name + (a.active ? '' : ' (disabled)'))) : h('option', {}, 'No apps yet'));
   return h('div', { style: 'min-width:200px' }, h('label', {}, 'App'), sel);
 }
-function setApp(id) { state.appId = id; state.collection = ''; try { sessionStorage.setItem('app', id); } catch {} }
+function setApp(id) { state.appId = id; state.collection = ''; try { localStorage.setItem('app', id); } catch {} }
 const noApps = () => h('div', { class: 'empty' }, 'Create an app first (Apps tab).');
 
 function show(tab) {
   state.tab = tab;
   for (const b of document.querySelectorAll('nav [data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
   for (const s of document.querySelectorAll('main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + tab);
-  ({ apps: renderApps, data: renderData, users: renderUsers, settings: renderSettings, services: renderServices })[tab]();
+  ({ apps: renderApps, data: renderData, users: renderUsers, settings: renderSettings, services: renderServices, accounts: renderAccounts })[tab]();
 }
 
 async function loadApps() {
@@ -296,6 +316,15 @@ function iconPicker(current, name, px) {
 // ---------- Connect an app: key, ready-made code, test ----------
 const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Select the text and copy it by hand', true); } };
 const SNIPPETS = {
+  easy: ['Easiest: one line', 'Paste this one line into any web page. It loads the library with your key, and `api` is ready to use: data, users, files, AI, weather and every other service.', (u, k) => `<script src="${u}/sdk.js?key=${k}"><\/script>
+
+<script>
+  // Save, list, sign users in, ask AI… all from the page:
+  api.data('messages').create({ text: 'Hello!' });
+  api.data('messages').list({ sort: '-createdAt' }).then(({ data }) => console.log(data));
+  // api.auth.register({ email, password })   api.ai.ask('Write a tagline')
+  // api.weather('Johannesburg')   api.currency.convert(100, 'USD', 'ZAR')   api.links.shorten('https://…')
+<\/script>`],
   html: ['Website (HTML)', 'Paste before </body> on any page. No build tools needed.', (u, k) => `<script src="${u}/sdk.js"><\/script>
 <script>
   const api = MasterAPI.connect({ url: '${u}', key: '${k}' });
@@ -358,7 +387,7 @@ MASTERAPI_KEY=${k}`],
 function connectDialog(a, freshKey) {
   const u = location.origin;
   let key = freshKey || '';
-  let lang = 'html';
+  let lang = 'easy';
   const code = h('pre', { style: 'max-height:300px' });
   const hint = h('p', { class: 'muted', style: 'margin:0' });
   const tabs = h('div', { class: 'chips', style: 'margin:0' });
@@ -424,14 +453,14 @@ async function renderApps() {
   };
   const hl = await fetch('/api/health').then((r) => r.json()).catch(() => null);
   const pill = (ok, text, warn) => h('span', { class: 'tag ' + (ok ? 'ok' : warn ? 'off' : '') }, text);
-  const status = hl && h('div', { class: 'chips', id: 'service-status', style: 'margin-bottom:14px' },
+  const status = hl && isAdmin() && h('div', { class: 'chips', id: 'service-status', style: 'margin-bottom:14px' },
     pill(hl.persistent, hl.persistent ? 'Storage: MongoDB' : 'Storage: file (lost on restart)', !hl.persistent),
-    pill(hl.services.ai.configured, hl.services.ai.configured ? 'AI: on' : 'AI: off (set HF_TOKEN)'),
+    pill(hl.services.ai.configured, hl.services.ai.configured ? 'AI: on' : 'AI: off (add an AI key, e.g. OPENROUTER_API_KEY)'),
     pill(hl.services.mail.configured, hl.services.mail.configured ? 'Mail: on' : 'Mail: off (set RESEND_API_KEY)'),
     h('span', { class: 'tag' }, 'v' + hl.version));
-  const warn = hl?.warnings?.length ? h('div', { class: 'card', style: 'border-color:#6b2222' }, hl.warnings.map((w) => h('p', { class: 'muted', style: 'margin:2px 0;color:#fecaca' }, '⚠ ' + w))) : null;
+  const warn = isAdmin() && hl?.warnings?.length ? h('div', { class: 'card', style: 'border-color:#6b2222' }, hl.warnings.map((w) => h('p', { class: 'muted', style: 'margin:2px 0;color:#fecaca' }, '⚠ ' + w))) : null;
   root.append(
-    header('Apps', 'Each app (website, mobile app, script…) gets its own key and its own separate data.'),
+    header(isAdmin() ? 'Apps' : 'Your apps', 'Each app (website, mobile app, script…) gets its own API key and its own separate data. Use its services here in the console, or from your code with the key.'),
     ...[status, warn].filter(Boolean),
     h('div', { class: 'card steps' },
       h('div', { class: 'step' }, h('span', { class: 'num' }, '1'), h('div', {}, h('b', {}, 'Create'), h('p', { class: 'muted' }, 'Name it after your app.'))),
@@ -643,7 +672,100 @@ function saveBlob({ blob, name }) {
 }
 const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
 
+/** Loads OpenRouter's free models and lets the owner put one first in the model list. */
+async function openrouterPicker(btn, list) {
+  const r = await busy(btn, () => run(() => admin('/ai/openrouter-models'))); if (!r) return;
+  const sel = h('select', {}, r.data.map((m) => h('option', { value: m.id }, `${m.name}${m.context ? ` · ${Math.round(m.context / 1000)}k context` : ''}`)));
+  const box = h('div', { class: 'row', style: 'margin-top:8px' }, h('div', { style: 'flex:3 1 260px' }, h('label', {}, `OpenRouter free models (${r.data.length})${r.ready ? '' : ' · add OPENROUTER_API_KEY on the server to use them'}`), sel),
+    h('button', { class: 'btn small primary', type: 'button', onclick: () => {
+      const id = 'openrouter:' + sel.value, ls = list.value.split('\n').map((x) => x.trim()).filter(Boolean);
+      list.value = [id, ...ls.filter((m) => m !== id)].join('\n'); box.remove(); toast('Added first. Press “Save models” to use it.');
+    } }, 'Make it the default'));
+  btn.closest('.actions').after(box);
+}
+const field = (label, el, style) => h('div', style ? { style } : {}, h('label', {}, label), el);
+const codeHint = (text) => h('p', { class: 'muted', style: 'font-size:.8rem;margin:10px 0 0' }, 'From your code: ', h('code', {}, text));
+
 const PANELS = {
+  async weather(root) {
+    const city = h('input', { placeholder: 'e.g. Johannesburg', value: 'Johannesburg', required: true });
+    const days = h('select', {}, [1, 3, 5, 7].map((n) => h('option', { value: n, selected: n === 5 }, n + (n === 1 ? ' day' : ' days'))));
+    const units = h('select', {}, h('option', { value: 'metric' }, '°C, km/h'), h('option', { value: 'imperial' }, '°F, mph'));
+    const go = h('button', { class: 'btn primary' }, 'Get weather');
+    const view = h('div', { style: 'margin-top:14px' });
+    const draw = (w) => {
+      const u = w.units;
+      view.replaceChildren(
+        h('div', { class: 'item' }, h('span', { style: 'font-size:2.6rem;line-height:1' }, w.current.icon),
+          h('div', { class: 'info' }, h('b', { style: 'font-size:1.6rem' }, `${Math.round(w.current.temperature)}${u.temperature}`),
+            h('span', { class: 'muted' }, `${w.current.condition} · feels like ${Math.round(w.current.feelsLike)}${u.temperature} · humidity ${w.current.humidity}% · wind ${w.current.windSpeed} ${u.wind}`)),
+          h('div', { class: 'muted', style: 'text-align:right' }, [w.place.name, w.place.region, w.place.country].filter(Boolean).join(', '), h('br'), w.place.timezone)),
+        h('div', { class: 'grid', style: 'margin-top:10px;grid-template-columns:repeat(auto-fill,minmax(130px,1fr))' }, w.daily.map((d) => h('div', { class: 'svc', style: 'align-items:center;text-align:center;gap:2px' },
+          h('b', {}, new Date(d.date + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })),
+          h('span', { style: 'font-size:1.8rem' }, d.icon), h('span', {}, `${Math.round(d.max)}° / ${Math.round(d.min)}°`),
+          h('span', { class: 'muted', style: 'font-size:.78rem' }, d.condition + (d.rainChance != null ? ` · ${d.rainChance}% rain` : ''))))));
+    };
+    root.append(h('h3', {}, 'Weather'), h('p', { class: 'muted' }, 'Current weather and a forecast for any city, from Open-Meteo (free, no key).'),
+      h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = await run(() => appApi(`/weather?city=${encodeURIComponent(city.value.trim())}&days=${days.value}&units=${units.value}`)); if (r) draw(r);
+      }); } }, field('City or town', city, 'flex:3 1 220px'), field('Forecast', days, 'flex:0 1 120px'), field('Units', units, 'flex:0 1 130px'), go),
+      view, codeHint('GET /api/v1/weather?city=Johannesburg&days=5   (or ?lat=-26.2&lon=28.04)'));
+  },
+
+  async currency(root) {
+    const amount = h('input', { type: 'number', min: 0, step: 'any', value: 100 });
+    const from = h('input', { value: 'USD', maxlength: 3, style: 'text-transform:uppercase' }), to = h('input', { value: 'ZAR', maxlength: 3, style: 'text-transform:uppercase' });
+    const list = await run(() => appApi('/currency/list'));
+    const dl = h('datalist', { id: 'ccy' }, Object.entries(list?.data || {}).map(([c, n]) => h('option', { value: c }, n)));
+    from.setAttribute('list', 'ccy'); to.setAttribute('list', 'ccy');
+    const go = h('button', { class: 'btn primary' }, 'Convert');
+    const result = h('div', { style: 'margin-top:14px' });
+    root.append(h('h3', {}, 'Currency exchange'), h('p', { class: 'muted' }, 'Daily reference rates from the European Central Bank (via Frankfurter), updated each working day.'), dl,
+      h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = await run(() => appApi(`/currency/convert?from=${from.value.trim()}&to=${to.value.trim()}&amount=${amount.value}`));
+        if (r) result.replaceChildren(h('div', { class: 'item' }, h('div', { class: 'info' }, h('b', { style: 'font-size:1.5rem' }, `${r.amount.toLocaleString()} ${r.from} = ${r.result.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${r.to}`),
+          h('span', { class: 'muted' }, `1 ${r.from} = ${r.rate} ${r.to} · rate of ${r.date}`))));
+      }); } }, field('Amount', amount, 'flex:1 1 120px'), field('From', from, 'flex:0 1 100px'),
+        h('button', { class: 'btn', type: 'button', title: 'Swap', onclick: () => { [from.value, to.value] = [to.value, from.value]; } }, '⇄'),
+        field('To', to, 'flex:0 1 100px'), go), result,
+      codeHint('GET /api/v1/currency/convert?from=USD&to=ZAR&amount=100   ·   GET /api/v1/currency/rates?base=ZAR'));
+  },
+
+  async geo(root) {
+    const q = h('input', { placeholder: 'e.g. Soweto', required: true }), ip = h('input', { placeholder: 'e.g. 8.8.8.8 (empty = your own)' });
+    const res = out();
+    const go1 = h('button', { class: 'btn primary' }, 'Find'), go2 = h('button', { class: 'btn' }, 'Look up');
+    root.append(h('h3', {}, 'Places & IP lookup'),
+      h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); busy(go1, async () => {
+        const r = await run(() => appApi('/geo/search?count=5&q=' + encodeURIComponent(q.value.trim())));
+        if (r) showOut(res, r.data.length ? r.data.map((p) => `${p.name}, ${[p.region, p.country].filter(Boolean).join(', ')}\n   ${p.lat}, ${p.lon} · ${p.timezone}${p.population ? ' · pop. ' + p.population.toLocaleString() : ''}`).join('\n') : 'No place found.');
+      }); } }, field('Place → coordinates', q, 'flex:3 1 220px'), go1),
+      h('form', { class: 'row', style: 'margin-top:10px', onsubmit: (e) => { e.preventDefault(); busy(go2, async () => {
+        const r = await run(() => appApi('/geo/ip' + (ip.value.trim() ? '?ip=' + encodeURIComponent(ip.value.trim()) : '')));
+        if (r) showOut(res, `${r.ip}: ${[r.city, r.region, r.country].filter(Boolean).join(', ')}\n   ${r.lat}, ${r.lon} · ${r.timezone}${r.isp ? ' · ' + r.isp : ''}`);
+      }); } }, field('IP address → country and city', ip, 'flex:3 1 220px'), go2),
+      res, codeHint('GET /api/v1/geo/search?q=Soweto   ·   GET /api/v1/geo/ip?ip=8.8.8.8'));
+  },
+
+  async links(root) {
+    const url = h('input', { type: 'url', placeholder: 'https://a-very-long-link.com/…', required: true }), slug = h('input', { placeholder: 'optional, e.g. sale' });
+    const go = h('button', { class: 'btn primary' }, 'Shorten');
+    root.append(h('h3', {}, 'Short links'), h('p', { class: 'muted' }, 'Short links open your page and count every click.'),
+      h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = await run(() => appApi('/links', { method: 'POST', body: { url: url.value.trim(), slug: slug.value.trim() || undefined } }), 'Short link made');
+        if (r) { copy(r.data.shortUrl); renderServices(); }
+      }); } }, field('Link', url, 'flex:3 1 260px'), field('Short name', slug, 'flex:1 1 140px'), go));
+    const r = await run(() => appApi('/links'));
+    if (!r) return;
+    root.append(r.data.length ? h('div', { class: 'list', style: 'margin-top:14px' }, r.data.map((l) => h('div', { class: 'item' },
+      h('div', { class: 'info' }, h('b', {}, h('a', { href: l.shortUrl, target: '_blank', rel: 'noopener' }, l.shortUrl)), h('span', { class: 'muted', style: 'overflow-wrap:anywhere' }, '→ ' + l.url)),
+      h('span', { class: 'tag' }, `${l.clicks} click${l.clicks === 1 ? '' : 's'}`),
+      h('div', { class: 'actions' }, h('button', { class: 'btn small', onclick: () => copy(l.shortUrl) }, 'Copy'),
+        h('button', { class: 'btn small danger', onclick: () => confirmBox('Delete short link?', l.shortUrl, 'Delete', async () => { if (!(await run(() => appApi('/links/' + l.slug, { method: 'DELETE' }), 'Deleted'))) return false; renderServices(); }) }, 'Delete')))))
+      : h('div', { class: 'empty', style: 'margin-top:14px' }, 'No short links yet.'),
+      codeHint('POST /api/v1/links {"url":"https://…","slug":"sale"}'));
+  },
+
   async ai(root) {
     const [st, tk] = await Promise.all([run(() => appApi('/ai/status')), run(() => appApi('/ai/tasks'))]);
     const tasks = tk?.write || [];
@@ -656,7 +778,7 @@ const PANELS = {
     const go = h('button', { class: 'btn primary' }, 'Send');
     const streamChat = async () => {
       showOut(res, '…');
-      const r = await fetch('/api/v1/ai/chat', { method: 'POST', headers: { 'X-Master-Key': state.key, 'X-App-Id': state.appId, 'Content-Type': 'application/json' },
+      const r = await fetch('/api/v1/ai/chat', { method: 'POST', headers: { ...authHeaders(), 'X-App-Id': state.appId, 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: text.value, system: system.value.trim() || undefined, model: model.value, stream: true }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Request failed (${r.status})`);
       const reader = r.body.getReader(), dec = new TextDecoder();
@@ -687,14 +809,15 @@ const PANELS = {
       h('div', { class: 'row' }, h('div', { style: 'flex:0 1 170px' }, h('label', {}, 'What to do'), task), h('div', { style: 'flex:2 1 240px' }, h('label', {}, 'Model'), model)),
       h('div', {}, h('label', {}, 'System prompt / instructions'), system),
       text, go), res);
-    // Which Hugging Face models the server uses, in order: the first is the default, the rest are tried if it fails.
+    if (!isAdmin()) return;   // the rest (providers, models, tests) is for the server owner
+    // Which models the server uses, in order: the first is the default, the rest are tried if it fails.
     const list = h('textarea', { rows: 5, spellcheck: false });
     const cur = await run(() => admin('/ai/models'));
     if (!cur) return;
     list.value = cur.models.join('\n');
     // Which AI providers are set up, and how to add a free one.
     root.append(h('h3', { style: 'margin:22px 0 8px' }, 'AI providers'),
-      h('p', { class: 'muted' }, 'Add a provider by putting its key in Render → Environment (then redeploy). The free ones cost nothing; Groq and Gemini give the best free answers.' + (cur.webFallback ? ' If no model answers, simple questions are answered from Wikipedia / DuckDuckGo.' : '')),
+      h('p', { class: 'muted' }, 'Add a provider by putting its key in Render → Environment (then redeploy). OpenRouter gives you hundreds of models, many free, with one key; Groq and Gemini also have good free tiers.' + (cur.webFallback ? ' If no model answers, simple questions are answered from Wikipedia / DuckDuckGo.' : '')),
       h('div', { class: 'list' }, (cur.providers || []).map((p) => h('div', { class: 'item' },
         h('div', { class: 'info' }, h('b', {}, p.name),
           h('span', { class: 'muted', style: 'font-size:.82rem' }, p.keyless ? 'Free, no key. Messages go to llm7.io. Set FREE_AI=off to stop using it.' : `${p.ready ? 'Set up' : 'Add ' + p.env} · model ids like ${p.example}`),
@@ -718,6 +841,7 @@ const PANELS = {
         list,
         h('div', { class: 'actions' },
           h('button', { class: 'btn small primary', type: 'button', onclick: async () => { if (await run(() => admin('/ai/models', { method: 'PUT', body: { models: list.value.split('\n') } }), 'Models saved')) renderServices(); } }, 'Save models'),
+          h('button', { class: 'btn small', type: 'button', onclick: (e) => openrouterPicker(e.target, list) }, 'Pick an OpenRouter free model'),
           h('button', { class: 'btn small', type: 'button', onclick: () => { const ls = list.value.split('\n').map((s) => s.trim()).filter(Boolean); const d = 'deepseek-ai/DeepSeek-V4-Flash'; list.value = [d, ...ls.filter((m) => m !== d)].join('\n'); } }, 'Make DeepSeek-V4-Flash the default'),
           h('button', { class: 'btn small', type: 'button', onclick: () => { const ls = list.value.split('\n').map((s) => s.trim()).filter(Boolean); const d = 'Qwen/Qwen4-35B-A3B:cheapest'; list.value = [d, ...ls.filter((m) => m !== d)].join('\n'); } }, 'Make Qwen4-35B-A3B the default'),
           h('button', { class: 'btn small', type: 'button', onclick: async () => { if (await run(() => admin('/ai/models', { method: 'PUT', body: { models: [] } }), 'Back to the server defaults')) renderServices(); } }, 'Reset to server defaults')))));
@@ -855,6 +979,29 @@ const PANELS = {
         const r = await run(() => appApi('/web/fetch', { method: 'POST', body: { url: url.value.trim(), maxChars: 4000 } }));
         if (r) showOut(res, r.error ? r.error : `${r.title || r.url}\n${r.links?.length ? r.links.length + ' links · ' : ''}${r.truncated ? 'first part shown' : ''}\n\n${r.text}`);
       }); } }, h('div', { style: 'flex:3 1 260px' }, h('label', {}, 'Link'), url), go), res);
+    // Scraper: pick parts of a page with CSS selectors, or get a summary of everything on it.
+    const surl = h('input', { type: 'url', placeholder: 'https://shop.example.com/pens', required: true });
+    const rows = h('div', { class: 'stack' });
+    const addRow = (name = '', sel = '', all = false) => {
+      const n = h('input', { placeholder: 'name, e.g. price', value: name }), s = h('input', { placeholder: 'CSS selector, e.g. .price or a@href', value: sel });
+      const a = h('input', { type: 'checkbox', checked: all, style: 'width:auto' });
+      const row = h('div', { class: 'row', style: 'align-items:center' }, h('div', { style: 'flex:1 1 140px' }, n), h('div', { style: 'flex:2 1 220px' }, s),
+        h('label', { style: 'flex:0 0 auto;display:flex;gap:6px;align-items:center;margin:0' }, a, 'all matches'), h('button', { class: 'btn small', type: 'button', onclick: () => row.remove() }, '✕'));
+      row.read = () => n.value.trim() && s.value.trim() ? [n.value.trim(), a.checked ? [s.value.trim()] : s.value.trim()] : null;
+      rows.append(row);
+    };
+    addRow('heading', 'h1'); addRow('links', 'a@href', true);
+    const sgo = h('button', { class: 'btn primary' }, 'Scrape');
+    const sres = out();
+    root.append(h('h3', { style: 'margin-top:24px' }, 'Scraper'),
+      h('p', { class: 'muted' }, 'Pick out parts of a page with CSS selectors. Add @attribute to get an attribute (a@href, img@src). Leave the list empty to get a summary of the page: headings, links, images, tables, emails.'),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(sgo, async () => {
+        const select = Object.fromEntries([...rows.children].map((r) => r.read()).filter(Boolean));
+        const r = await run(() => appApi('/web/scrape', { method: 'POST', body: { url: surl.value.trim(), ...(Object.keys(select).length ? { select } : {}) } }));
+        if (r) showOut(sres, r);
+      }); } }, field('Page', surl), rows,
+        h('div', { class: 'actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => addRow() }, '+ Add a field'), h('button', { class: 'btn small', type: 'button', onclick: () => rows.replaceChildren() }, 'Clear fields (summary)'), sgo)),
+      sres, codeHint('POST /api/v1/web/scrape {"url":"…","select":{"title":"h1","prices":[".price"]}}'));
   },
 
   async agent(root) {
@@ -909,13 +1056,38 @@ async function brandingDialog() {
     } }]);
 }
 
-// ---------- sign in / out ----------
+// ---------- sign in / create account / sign out ----------
+let mode = 'signin';   // signin | signup | owner
+function setMode(m) {
+  mode = m;
+  for (const b of document.querySelectorAll('#authTabs button')) b.classList.toggle('on', b.dataset.mode === m);
+  $('#authTabs').classList.toggle('hidden', m === 'owner');
+  $('#nameRow').classList.toggle('hidden', m !== 'signup');
+  $('#pwHint').classList.toggle('hidden', m !== 'signup');
+  for (const id of ['#emailRow', '#pwRow']) $(id).classList.toggle('hidden', m === 'owner');
+  $('#mkRow').classList.toggle('hidden', m !== 'owner');
+  $('#acEmail').required = $('#acPw').required = m !== 'owner';
+  $('#mk').required = m === 'owner';
+  $('#acPw').autocomplete = m === 'signup' ? 'new-password' : 'current-password';
+  $('#loginBtn').textContent = m === 'signup' ? 'Create account' : 'Sign in';
+  $('#ownerLink').textContent = m === 'owner' ? '← Sign in with email instead' : 'Server owner? Use the master key';
+  $('#loginErr').textContent = '';
+  (m === 'owner' ? $('#mk') : m === 'signup' ? $('#acName') : $('#acEmail')).focus();
+}
+function saveAuth(auth) { state.auth = auth; try { auth ? localStorage.setItem('auth', JSON.stringify(auth)) : localStorage.removeItem('auth'); sessionStorage.removeItem('mk'); } catch {} }
 function signOut() {
-  state.key = ''; try { sessionStorage.removeItem('mk'); } catch {}
-  $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#mk').value = '';
+  saveAuth(null); state.account = null; state.apps = [];
+  $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); $('#mk').value = ''; $('#acPw').value = '';
+  setMode('signin');
 }
 async function enter() {
+  const who = await admin('/whoami');
+  state.account = who.account || null;
+  for (const el of document.querySelectorAll('.adminOnly')) el.classList.toggle('hidden', !isAdmin());
+  for (const el of document.querySelectorAll('.accountOnly')) el.classList.toggle('hidden', isAdmin());
+  $('#who').textContent = isAdmin() ? 'Server owner (all apps)' : (state.account.name || state.account.email);
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  if (state.tab === 'accounts' && !isAdmin()) state.tab = 'apps';
   show(state.tab);
   try {
     const hl = await (await fetch('/api/health')).json();
@@ -923,32 +1095,71 @@ async function enter() {
     $('#st').textContent = hl.status === 'ok' ? 'Online · ' + hl.storage : 'Database down';
   } catch { $('#st').textContent = 'Offline'; }
 }
+async function accountCall(path, body) {
+  const r = await fetch('/api/account' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r) throw new Error('Could not reach the API. A sleeping free server can take 30 seconds to wake up: try again.');
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+  return j;
+}
 $('#loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('#loginBtn'); btn.disabled = true; $('#loginErr').textContent = '';
-  state.key = $('#mk').value.trim();
   try {
-    await admin('/apps');
-    try { sessionStorage.setItem('mk', state.key); } catch {}
+    if (mode === 'owner') {
+      saveAuth({ kind: 'admin', token: $('#mk').value.trim() });
+    } else {
+      const body = { email: $('#acEmail').value.trim(), password: $('#acPw').value };
+      if (mode === 'signup') body.name = $('#acName').value.trim();
+      const r = await accountCall(mode === 'signup' ? '/signup' : '/login', body);
+      saveAuth({ kind: 'account', token: r.token });
+      if (mode === 'signup') state.tab = 'apps';
+    }
     await enter();
+    if (mode === 'signup') toast('Welcome! Create your first app to get its API key.');
   } catch (err) {
-    state.key = '';
+    saveAuth(null);
     $('#loginErr').textContent = /Admin is disabled/.test(err.message) ? err.message : err.message === 'Invalid master key' ? 'That key is not right.' : err.message;
   } finally { btn.disabled = false; }
 });
+for (const b of document.querySelectorAll('#authTabs button')) b.addEventListener('click', () => setMode(b.dataset.mode));
+$('#ownerLink').addEventListener('click', (e) => { e.preventDefault(); setMode(mode === 'owner' ? 'signin' : 'owner'); });
 for (const b of document.querySelectorAll('nav [data-tab]')) b.addEventListener('click', () => show(b.dataset.tab));
 $('#logout').addEventListener('click', signOut);
 $('#branding').addEventListener('click', brandingDialog);
+$('#password').addEventListener('click', passwordDialog);
 $('#docs').addEventListener('click', () => window.open('/api/docs', '_blank', 'noopener'));
 loadBranding();
-// Say on the sign-in page when the server is missing something (e.g. MASTER_KEY on Render).
+// Say on the sign-in page when the server is missing something, or when sign-ups are closed.
 fetch('/api/health').then((r) => r.json()).then((hl) => {
-  if (hl.warnings?.length) $('#loginWarn').replaceChildren(...hl.warnings.map((w) => h('p', { class: 'muted', style: 'color:#fecaca;margin:6px 0' }, '⚠ ' + w)));
+  if (hl.setup && hl.setup.signups === false) { $('#authTabs [data-mode=signup]').remove(); }
 }).catch(() => {});
 (async () => {
-  if (state.key) { try { await admin('/apps'); return enter(); } catch {} }
-  $('#login').classList.remove('hidden'); $('#mk').focus();
+  if (state.auth) { try { return await enter(); } catch { saveAuth(null); } }
+  $('#login').classList.remove('hidden'); setMode('signin');
 })();
+
+function passwordDialog() {
+  const cur = h('input', { type: 'password', autocomplete: 'current-password' }), nw = h('input', { type: 'password', autocomplete: 'new-password', placeholder: '8+ characters, a letter and a number' });
+  dialog('Change password', h('div', { class: 'stack' }, h('div', {}, h('label', {}, 'Current password'), cur), h('div', {}, h('label', {}, 'New password'), nw)),
+    [{ label: 'Cancel' }, { label: 'Change', cls: 'primary', run: async () => {
+      const r = await run(async () => { const x = await fetch('/api/account/me/password', { method: 'POST', headers: { ...authHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ currentPassword: cur.value, newPassword: nw.value }) }); const j = await x.json().catch(() => ({})); if (!x.ok) throw new Error(j.error || 'Failed'); return j; }, 'Password changed');
+      return r ? undefined : false;
+    } }]);
+}
+
+// ---------- Accounts (server owner only) ----------
+async function renderAccounts() {
+  const root = clear($('#tab-accounts'));
+  root.append(header('Accounts', 'People who signed up to this console. Each sees only their own apps. Close sign-ups with SIGNUPS=off on the server.'));
+  const r = await run(() => admin('/accounts')); if (!r) return;
+  root.append(h('p', { class: 'muted' }, r.signups ? 'Sign-ups are open: anyone with the link can create an account.' : 'Sign-ups are closed (SIGNUPS=off).'));
+  root.append(r.data.length ? h('div', { class: 'list' }, r.data.map((a) => h('div', { class: 'item' },
+    h('div', { class: 'info' }, h('b', {}, a.name || a.email), h('span', { class: 'muted' }, `${a.email} · ${a.apps} app${a.apps === 1 ? '' : 's'} · joined ${fmtDate(a.createdAt)}`)),
+    h('span', { class: 'tag ' + (a.disabled ? 'off' : 'ok') }, a.disabled ? 'Disabled' : 'Active'),
+    h('button', { class: 'btn small' + (a.disabled ? '' : ' danger'), onclick: async () => { if (await run(() => admin('/accounts/' + a.id, { method: 'PATCH', body: { disabled: !a.disabled } }), a.disabled ? 'Account enabled' : 'Account disabled')) renderAccounts(); } }, a.disabled ? 'Enable' : 'Disable'))))
+    : h('div', { class: 'empty' }, 'No one has signed up yet.'));
+}
 </script>
 </body>
 </html>

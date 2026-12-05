@@ -25,6 +25,21 @@ function rateLimited(app) {
   return { limited: w.n > app.rateLimitPerMinute, remaining: Math.max(0, app.rateLimitPerMinute - w.n) };
 }
 
+/** Console routes (/api/admin): the master key (sees every app) or a console account token (sees its own apps). Sets req.admin or req.account. */
+const requireConsole = ah(async (req, res, next) => {
+  const bearer = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const tok = req.get('x-account-token') || (bearer.startsWith('ca.') ? bearer : '');
+  if (tok) {
+    const a = await require('./accounts').fromToken(tok);
+    if (!a) throw unauthorized('Your session has ended. Sign in again.');
+    req.account = a;
+    return next();
+  }
+  requireAdmin(req, res, (err) => { if (!err) req.admin = true; next(err); });
+});
+/** Only the server owner (master key). */
+const adminOnly = (req, res, next) => (req.admin ? next() : next(forbidden('Only the server owner (master key) can do this.')));
+
 /** App routes: X-API-Key header (or ?apiKey= for quick testing). Sets req.app_ */
 const requireApp = ah(async (req, res, next) => {
   // The admin console can act as any app: X-Master-Key + X-App-Id (no app key needed).
@@ -32,6 +47,19 @@ const requireApp = ah(async (req, res, next) => {
   if (mk && req.get('x-app-id')) {
     if (!config.masterKey || !safeEqual(mk, config.masterKey)) throw unauthorized('Invalid master key');
     req.client = await getApp(req.get('x-app-id'));
+    return next();
+  }
+  // A signed-in console account can act as one of its own apps: X-Account-Token + X-App-Id.
+  const at = req.get('x-account-token');
+  if (at && req.get('x-app-id')) {
+    const acct = await require('./accounts').fromToken(at);
+    if (!acct) throw unauthorized('Your session has ended. Sign in again.');
+    const own = await getApp(req.get('x-app-id'));
+    if (own.ownerId !== acct.id) throw forbidden('That app belongs to another account');
+    if (!own.active) throw forbidden('This app is disabled');
+    const rl = rateLimited(own);
+    if (rl.limited) { res.set('Retry-After', '60'); throw new ApiError(429, 'Rate limit exceeded. Try again in a minute.'); }
+    req.client = own;
     return next();
   }
   const key = req.get('x-api-key') || req.query.apiKey;
@@ -80,4 +108,4 @@ const requireService = (fixedId) => (req, res, next) => {
 const requireUser = (req, res, next) =>
   optionalUser(req, res, (err) => (err ? next(err) : req.user ? next() : next(unauthorized('Log in first (send Authorization: Bearer <token>)'))));
 
-module.exports = { requireAdmin, requireApp, requireService, optionalUser, requireUser };
+module.exports = { requireConsole, adminOnly, requireAdmin, requireApp, requireService, optionalUser, requireUser };

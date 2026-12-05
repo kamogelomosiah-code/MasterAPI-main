@@ -122,3 +122,29 @@ test('xAI Grok: tried first when XAI_API_KEY is set, with grok-4.7 by default', 
     assert.equal(p.ready, true);
   } finally { delete process.env.XAI_API_KEY; delete process.env.XAI_API_URL; }
 });
+
+test('OpenRouter: tried first when OPENROUTER_API_KEY is set (openrouter/free by default), and its free models can be listed', async () => {
+  const or = await mockServer((req, b, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.url === '/api/v1/models') return res.end(JSON.stringify({ data: [
+      { id: 'openai/gpt-paid', name: 'Paid', pricing: { prompt: '0.000002', completion: '0.000008' } },
+      { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B (free)', context_length: 131072, pricing: { prompt: '0', completion: '0' } },
+      { id: 'openrouter/free', name: 'Free Models Router', pricing: { prompt: '0', completion: '0' } }] }));
+    const j = JSON.parse(b); calls.push({ to: 'openrouter', model: j.model, auth: req.headers.authorization, title: req.headers['x-openrouter-title'] });
+    res.end(JSON.stringify({ choices: [{ message: { content: `openrouter here (${j.model})` } }] }));
+  });
+  process.env.OPENROUTER_API_KEY = 'sk-or-test'; process.env.OPENROUTER_API_URL = or.url + '/api/v1/chat/completions';
+  try {
+    const s = (await call('GET', '/api/v1/ai/status', { key })).body;
+    assert.deepEqual(s.models.slice(0, 3), ['deepseek-ai/DeepSeek-V4-Flash', 'openrouter:openrouter/free', 'openrouter:meta-llama/llama-3.3-70b-instruct:free']);
+    calls.length = 0;
+    const r = await call('POST', '/api/v1/ai/chat', { key, body: { prompt: 'What is the meaning of life?' } });
+    assert.equal(r.body.model, 'openrouter:openrouter/free');
+    assert.equal(r.body.reply, 'openrouter here (openrouter/free)');
+    assert.equal(calls.at(-1).auth, 'Bearer sk-or-test');
+    assert.equal(calls.at(-1).title, 'MasterAPI');
+    const list = (await call('GET', '/api/admin/ai/openrouter-models', { admin: true })).body;
+    assert.deepEqual(list.data.map((m) => m.id), ['openrouter/free', 'meta-llama/llama-3.3-70b-instruct:free']);
+    assert.equal(list.ready, true);
+  } finally { delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_API_URL; or.server.close(); }
+});
