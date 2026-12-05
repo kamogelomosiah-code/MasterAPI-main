@@ -649,7 +649,7 @@ const PANELS = {
     const tasks = tk?.write || [];
     const models = st?.models || [];
     const task = h('select', {}, h('option', { value: 'chat' }, 'Chat'), tasks.map((t) => h('option', { value: t }, t)));
-    const model = h('select', {}, models.map((m, i) => h('option', { value: m }, m + (i === 0 ? ' (default)' : ''))));
+    const model = h('select', {}, models.map((m, i) => h('option', { value: m }, m + (i === 0 ? ' (default)' : ''))), st?.webFallback && h('option', { value: 'web' }, 'web: answer from Wikipedia / DuckDuckGo (no AI)'));
     const system = h('input', { placeholder: 'e.g. You are a friendly assistant for my shop (optional)' });
     const text = h('textarea', { rows: 4, placeholder: 'Ask something, or paste the text to work on' });
     const res = out();
@@ -670,13 +670,13 @@ const PANELS = {
           let j; try { j = JSON.parse(line); } catch { continue; }
           if (j.delta) { full += j.delta; showOut(res, full); }
           if (j.error) throw new Error(j.error);
-          if (j.done) showOut(res, `${j.reply}\n\n— ${j.model}, ${(j.ms / 1000).toFixed(1)} s`);
+          if (j.done) showOut(res, `${j.reply}\n\n— ${j.model}, ${(j.ms / 1000).toFixed(1)} s${j.sources ? '\nSource: ' + j.sources.join(', ') : ''}${j.note ? '\n' + j.note : ''}`);
         }
         if (done) break;
       }
     };
     root.append(h('h3', {}, 'AI chat & writing'),
-      st && !st.configured && h('p', { class: 'muted', style: 'color:#fca5a5' }, 'AI is off: add HF_TOKEN on the server (Render → Environment), then redeploy.'),
+      (st && !st.configured) ? h('p', { class: 'muted', style: 'color:#fca5a5' }, st.webFallback ? 'No AI model is set up, so only simple questions are answered (from the web). Add a free key below to turn AI on.' : 'AI is off: add a free key below (Render → Environment), then redeploy.') : '',
       h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
         try {
           if (task.value === 'chat') return await streamChat();
@@ -692,6 +692,16 @@ const PANELS = {
     const cur = await run(() => admin('/ai/models'));
     if (!cur) return;
     list.value = cur.models.join('\n');
+    // Which AI providers are set up, and how to add a free one.
+    root.append(h('h3', { style: 'margin:22px 0 8px' }, 'AI providers'),
+      h('p', { class: 'muted' }, 'Add a provider by putting its key in Render → Environment (then redeploy). The free ones cost nothing; Groq and Gemini give the best free answers.' + (cur.webFallback ? ' If no model answers, simple questions are answered from Wikipedia / DuckDuckGo.' : '')),
+      h('div', { class: 'list' }, (cur.providers || []).map((p) => h('div', { class: 'item' },
+        h('div', { class: 'info' }, h('b', {}, p.name),
+          h('span', { class: 'muted', style: 'font-size:.82rem' }, p.keyless ? 'Free, no key. Messages go to llm7.io. Set FREE_AI=off to stop using it.' : `${p.ready ? 'Set up' : 'Add ' + p.env} · model ids like ${p.example}`),
+          p.note && h('span', { class: 'muted', style: 'display:block;font-size:.8rem;color:#fcd34d' }, p.note)),
+        p.free && h('span', { class: 'tag' }, 'free'),
+        h('span', { class: 'tag ' + (p.ready ? 'ok' : '') }, p.ready ? 'Ready' : 'Not set'),
+        !p.ready && (p.keyless ? h('span', { class: 'muted', style: 'font-size:.8rem' }, 'Set FREE_AI=on to use it') : h('a', { class: 'btn small', href: p.signup, target: '_blank', rel: 'noopener' }, p.id === 'ollama' ? 'Get Ollama ↗' : 'Get a free key ↗'))))));
     const testOut = out();
     root.append(h('div', { class: 'row', style: 'margin-top:18px;align-items:center' },
       h('button', { class: 'btn', type: 'button', onclick: (e) => busy(e.target, async () => {
@@ -704,7 +714,7 @@ const PANELS = {
       testOut);
     root.append(h('details', { style: 'margin-top:18px' }, h('summary', { style: 'cursor:pointer' }, h('b', {}, 'Models (for all apps)')),
       h('div', { class: 'stack', style: 'margin-top:10px' },
-        h('p', { class: 'muted' }, 'One Hugging Face model id per line, e.g. deepseek-ai/DeepSeek-V4-Flash. The first is the default; if it fails or is busy the next is tried. Find models at huggingface.co/models?inference_provider=all. Add :provider to pick a provider, e.g. deepseek-ai/DeepSeek-V4-Flash:novita.'),
+        h('p', { class: 'muted' }, 'One model per line: provider:model for the free providers (e.g. groq:llama-3.1-8b-instant, gemini:gemini-flash-latest, llm7:default, ollama:llama3.2) or a Hugging Face id (e.g. deepseek-ai/DeepSeek-V4-Flash). The first is the default; if it fails or is busy the next is tried. Find models at huggingface.co/models?inference_provider=all. Add :provider to pick a provider, e.g. deepseek-ai/DeepSeek-V4-Flash:novita.'),
         list,
         h('div', { class: 'actions' },
           h('button', { class: 'btn small primary', type: 'button', onclick: async () => { if (await run(() => admin('/ai/models', { method: 'PUT', body: { models: list.value.split('\n') } }), 'Models saved')) renderServices(); } }, 'Save models'),

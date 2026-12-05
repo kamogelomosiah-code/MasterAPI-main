@@ -25,6 +25,13 @@ const config = {
   // Small, free, good at following instructions and writing JSON (Apache-2.0): Qwen3 4B first, then smaller/larger Qwen and Llama as fallbacks.
   hfModels: [env.HF_MODEL, ...(env.HF_MODELS || '').split(','), 'Qwen/Qwen4-35B-A3B:cheapest', 'Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'meta-llama/Llama-3.2-3B-Instruct', 'deepseek-ai/DeepSeek-V4-Flash']
     .map((m) => (m || '').trim()).filter((m, i, all) => m && all.indexOf(m) === i),
+  /** Every model in use, in order: HF_MODEL / HF_MODELS / AI_MODELS first, then the free providers that are set up, then the Hugging Face defaults (only with HF_TOKEN). */
+  aiModels: () => {
+    const free = require('./lib/providers').freeDefaults();
+    const chosen = [env.HF_MODEL, ...(env.HF_MODELS || '').split(','), ...(env.AI_MODELS || '').split(',')].map((m) => (m || '').trim()).filter(Boolean);
+    const hfDefaults = config.hfToken ? config.hfModels.filter((m) => !chosen.includes(m)) : [];
+    return [...chosen, ...free, ...hfDefaults].filter((m, i, all) => all.indexOf(m) === i);
+  },
   hfTimeoutMs: Number(env.HF_TIMEOUT_MS) || 45000,   // bigger models (DeepSeek, Qwen 35B) can take a while
   /** Total time one chat request may take across all models. */
   aiDeadlineMs: Number(env.AI_DEADLINE_MS) || 90000,
