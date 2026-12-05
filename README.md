@@ -7,14 +7,32 @@ One backend for all your apps. Each app gets its own API key and its own separat
 - **Key-value store** – settings, feature flags, any JSON by key
 - **Counters** – atomic increments for views, likes, downloads
 - **Webhooks** – signed POSTs to your app when its data changes
-- **AI** – text generation via Hugging Face (optional)
+- **AI** – chat and writing through OpenRouter, Groq, Gemini, xAI Grok, Hugging Face or a free keyless model
+- **Weather** – current weather and a 7-day forecast for any city (Open-Meteo, no key)
+- **Currency** – daily exchange rates and conversion (European Central Bank, no key)
+- **Places & IP lookup** – coordinates for a place name; country and city for an IP
+- **Web reader & scraper** – read any page, or pick out text, links, prices and tables with CSS selectors
+- **Short links** – `your-api/s/sale` redirects anywhere and counts clicks
+- **Encryption, IDs & QR codes, one-time codes, files, documents, contact mail, automation agent**
+
+**Console accounts:** anyone can open the console, create an account, make apps, get their API keys and use every service visually. Each account sees only its own apps. The server owner signs in with `MASTER_KEY` (the "Server owner?" link) and sees every app and account. Set `SIGNUPS=off` to close sign-ups.
 
 Storage is MongoDB when `MONGODB_URI` is set, otherwise a JSON file (for local development).
 
 ## Start here
 
 1. **Set it up:** open **`/setup`** on your API (e.g. `https://masterapi-xxxx.onrender.com/setup`). It walks you through MongoDB Atlas, Render and your Hugging Face token, and ticks each step off when it really works (it reads `/api/health`, and **Test AI** sends a real chat).
-2. **Connect any app in one line** with the client library served by the API itself:
+2. **Connect any app in one line.** Paste this into any web page (the console's **Connect** button gives it to you with your key filled in), and `api` is ready:
+
+```html
+<script src="https://YOUR-API/sdk.js?key=mk_live_…"></script>
+<script>
+  api.data('todos').create({ title: 'Buy milk' });
+  api.weather('Johannesburg').then((w) => console.log(w.current.temperature));
+</script>
+```
+
+   Or load the library and connect yourself:
 
 ```html
 <script src="https://YOUR-API/sdk.js"></script>
@@ -237,7 +255,7 @@ Hugging Face stopped giving free accounts monthly credits on 15 October 2026, so
 | xAI Grok | paid, your key; tried first when set | `XAI_API_KEY` (`XAI_MODEL`, default `grok-4.7`) | `xai:grok-4.7` |
 | Groq | free key | `GROQ_API_KEY` | `groq:llama-3.1-8b-instant` |
 | Google Gemini | free key | `GEMINI_API_KEY` | `gemini:gemini-flash-latest` |
-| OpenRouter | free key, `:free` models | `OPENROUTER_API_KEY` | `openrouter:meta-llama/llama-3.3-70b-instruct:free` |
+| OpenRouter | one key, hundreds of models (many free); tried first when set | `OPENROUTER_API_KEY` (`OPENROUTER_MODEL`, default `openrouter/free`) | `openrouter:openrouter/free` |
 | Cerebras | free key | `CEREBRAS_API_KEY` | `cerebras:llama3.1-8b` |
 | Ollama | free, runs on your own machine | `OLLAMA_URL` | `ollama:llama3.2` |
 | Hugging Face | PRO or bought credits | `HF_TOKEN` | `Qwen/Qwen3-4B-Instruct-2507` |

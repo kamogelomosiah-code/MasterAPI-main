@@ -18,7 +18,7 @@ function createApp() {
   });
   app.use(cors({
     origin: config.corsOrigins.includes('*') ? true : config.corsOrigins,
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key', 'X-Master-Key', 'X-App-Id', 'X-Filename', 'If-Match', 'If-None-Match'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key', 'X-Master-Key', 'X-Account-Token', 'X-App-Id', 'X-Filename', 'If-Match', 'If-None-Match'],
     exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After', 'ETag', 'Content-Disposition'],
   }));
   app.use(express.json({ limit: '5mb' }));
@@ -34,6 +34,7 @@ function createApp() {
       // What is configured (yes/no only, never the values): the setup guide reads this.
       setup: {
         masterKey: Boolean(config.masterKey),
+        signups: require('./lib/accounts').signupsOpen(),
         tokenSecret: Boolean(config.tokenSecret) && config.tokenSecret !== config.masterKey,
         mongoUri: Boolean(config.mongoUri),
         database: getStore().kind === 'mongodb' ? config.mongoDb : null,
@@ -56,8 +57,11 @@ function createApp() {
   app.get('/api', (req, res) => res.json(require('./docs')));
   app.get('/api/docs', (req, res) => res.json(require('./docs')));
 
-  // Admin
+  // Console accounts (sign up / sign in), and the console's API (apps and keys: own apps for accounts, all for the master key)
+  app.use('/api/account', require('./routes/account'));
   app.use('/api/admin', require('./routes/admin'));
+  // Short links made with the links service: anyone can open them.
+  app.get('/s/:slug', require('./routes/links').redirect);
 
   // App (API key) routes — versioned under /api/v1
   const v1 = express.Router();
@@ -73,6 +77,8 @@ function createApp() {
   v1.use('/', require('./routes/assist'));
   v1.use('/', require('./routes/agent'));
   v1.use('/', require('./routes/tools'));
+  v1.use('/', require('./routes/utilities'));
+  v1.use('/', require('./routes/links').router);
   app.use('/api/v1', v1);
   // Old paths keep working for existing clients.
   app.use('/api/data', requireApp, requireService('data'), require('./routes/data'));
@@ -83,7 +89,16 @@ function createApp() {
     res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' });
     res.send(`${src}\nconst MasterAPI = globalThis.MasterAPI;\nexport default MasterAPI;\nexport const connect = MasterAPI.connect;\n`);
   });
-  app.get('/sdk.js', (req, res, next) => { res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' }); next(); });
+  // The easiest way in: <script src="https://YOUR-API/sdk.js?key=mk_live_…"></script> and `api` is ready on the page (window.api).
+  app.get('/sdk.js', (req, res, next) => {
+    res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' });
+    const key = String(req.query.key || '');
+    if (!key) return next();
+    if (!/^mk_live_[a-f0-9]{48}$/.test(key)) return res.status(400).type('text/javascript').send('console.error("MasterAPI: the key in sdk.js?key= is not a valid app key (it starts with mk_live_).");');
+    const src = require('fs').readFileSync(path.join(__dirname, '..', 'public', 'sdk.js'), 'utf8');
+    const url = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    res.type('text/javascript; charset=utf-8').send(`${src}\nwindow.api = MasterAPI.connect(${JSON.stringify({ url, key })});\n`);
+  });
   // The console's icon and install manifest (change them in the console: sidebar → Name & icon).
   app.get('/icon', async (req, res, next) => {
     try {

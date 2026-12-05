@@ -6,7 +6,8 @@ module.exports = {
   auth: {
     apps: 'Send your app key in the X-API-Key header on every /api/v1 request.',
     users: 'After /api/v1/auth/login, also send Authorization: Bearer <token> to act as that user.',
-    admin: 'Admin routes need Authorization: Bearer <MASTER_KEY>.',
+    console: 'Anyone can make an account: POST /api/account/signup {email, password, name?} or /api/account/login → {token}. Send X-Account-Token: <token> to /api/admin/* to manage your own apps (SIGNUPS=off closes sign-ups).',
+    admin: 'The server owner sends Authorization: Bearer <MASTER_KEY> to /api/admin/* and sees every app and account.',
   },
   endpoints: {
     public: ['GET /api/health', 'GET /api/docs'],
@@ -15,7 +16,14 @@ module.exports = {
       'GET /api/admin/apps', 'POST /api/admin/apps {name, description?, rateLimitPerMinute?, allowedOrigins?, webhookUrl?, contactEmail?, services?: ["data","accounts","settings","files","docs","ai","mail","web","agent"]}',
       'GET /api/admin/apps/:id', 'PATCH /api/admin/apps/:id {…same fields; services turns services on or off for the app (403 when an app calls a service that is off)}', 'POST /api/admin/apps/:id/rotate-key', 'DELETE /api/admin/apps/:id?purge=true',
     ],
+    account: ['GET /api/account — are sign-ups open', 'POST /api/account/signup {email, password, name?}', 'POST /api/account/login {email, password} → {token}', 'GET /api/account/me', 'POST /api/account/me/password {currentPassword, newPassword}',
+      'GET /api/admin/whoami', 'GET /api/admin/accounts (owner) · PATCH /api/admin/accounts/:id {disabled} (owner)', 'GET /api/admin/ai/openrouter-models — OpenRouter free models'],
     app: ['GET /api/v1/me'],
+    weather: ['GET /api/v1/weather?city=Johannesburg&days=1-7&units=metric|imperial (or ?lat=&lon=) → {place, current, daily[]}'],
+    currency: ['GET /api/v1/currency/convert?from=USD&to=ZAR&amount=100 → {result, rate, date}', 'GET /api/v1/currency/rates?base=USD&symbols=ZAR,EUR', 'GET /api/v1/currency/list'],
+    geo: ['GET /api/v1/geo/search?q=Pretoria&count=5 → places with lat/lon', 'GET /api/v1/geo/ip?ip=8.8.8.8 → {country, city, lat, lon, timezone, isp}'],
+    scraper: ['POST /api/v1/web/scrape {url, select?: {name: "css" | ["css (all)"] | "a@href"}, items?: {selector, fields}, include?: ["meta","headings","links","images","tables","jsonld","contacts","text"]}'],
+    links: ['POST /api/v1/links {url, slug?} → {shortUrl}', 'GET /api/v1/links', 'GET|PATCH|DELETE /api/v1/links/:slug', 'GET /s/:slug — public redirect (counts clicks)'],
     data: [
       'GET /api/v1/data — your collections',
       'GET /api/v1/data/:collection ?limit&page|offset&sort=-createdAt,name&fields=a,b&where={json}&field=value&mine=true',

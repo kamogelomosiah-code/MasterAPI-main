@@ -245,6 +245,29 @@
         /** verify(to, code) → true / false (a code works once) */
         verify: function (to, code, o) { return request('POST', '/otp/verify', Object.assign({ to: to, code: code }, o)).then(function (r) { return r.valid; }); },
       },
+      /** weather('Johannesburg', { days: 5, units: 'metric' }) or weather({ lat, lon }) → { place, current, daily[] } */
+      weather: function (place, o) { var p = typeof place === 'string' ? { city: place } : place; return request('GET', '/weather' + qs(Object.assign({}, p, o))); },
+      currency: {
+        /** convert(100, 'USD', 'ZAR') → { result, rate, date } */
+        convert: function (amount, from, to) { return request('GET', '/currency/convert' + qs({ amount: amount, from: from, to: to })); },
+        rates: function (base, symbols) { return request('GET', '/currency/rates' + qs({ base: base, symbols: symbols && symbols.join ? symbols.join(',') : symbols })); },
+      },
+      geo: {
+        search: function (q) { return request('GET', '/geo/search' + qs({ q: q })).then(function (r) { return r.data; }); },
+        /** ip('8.8.8.8') → { country, city, lat, lon, timezone }; ip() looks up the caller */
+        ip: function (ip) { return request('GET', '/geo/ip' + qs({ ip: ip })); },
+      },
+      web: {
+        fetch: function (url, o) { return request('POST', '/web/fetch', Object.assign({ url: url }, o)); },
+        /** scrape(url, { select: { title: 'h1', prices: ['.price'] }, items: { selector, fields } }) */
+        scrape: function (url, o) { return request('POST', '/web/scrape', Object.assign({ url: url }, o)); },
+      },
+      links: {
+        /** shorten('https://…', 'sale') → { shortUrl, slug, clicks } */
+        shorten: function (url, slug) { return request('POST', '/links', { url: url, slug: slug }).then(function (r) { return r.data; }); },
+        list: function () { return request('GET', '/links').then(function (r) { return r.data; }); },
+        remove: function (slug) { return request('DELETE', '/links/' + enc(slug)); },
+      },
       mail: {
         /** contact({ name, email, subject?, message }) → { saved, emailed } */
         contact: function (b) { return request('POST', '/mail/contact', b); },
