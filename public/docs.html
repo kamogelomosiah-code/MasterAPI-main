@@ -375,7 +375,7 @@ const SVC = {
   files: ["api.files.upload('docs/cv.pdf', file)", 'POST /files?path=docs/cv.pdf'],
   docs: ["fetch(API + '/docs/extract?schema=resume', { method: 'POST', body: pdfFile })", 'POST /docs/parse · /docs/extract?schema=resume'],
   ai: ["api.ai.ask('Write a tagline for a pen shop')", 'POST /ai/chat { prompt }'],
-  mail: ["api.mail.contact({ name, email, message })", 'POST /mail/contact'],
+  mail: ["api.mail.send({ to, subject, html }); api.mail.contact({ name, email, message })", 'POST /mail/send · /mail/contact'],
   web: ["api.web.scrape(url, { select: { title: 'h1', prices: ['.price'] } })", 'POST /web/fetch · /web/scrape'],
   weather: ["api.weather('Johannesburg', { days: 5 })", 'GET /weather?city=Johannesburg'],
   currency: ["api.currency.convert(100, 'USD', 'ZAR')", 'GET /currency/convert?from=USD&to=ZAR&amount=100'],

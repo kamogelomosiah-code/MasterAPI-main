@@ -1,0 +1,123 @@
+// Email: Gmail/SMTP with nodemailer (EMAIL_USER + EMAIL_PASS), the Gmail Apps Script relay over HTTPS, and falling back between them.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const net = require('net');
+const { setupEnv, mockServer, client } = require('./helpers');
+
+let server, base, dir, key, smtpSrv, smtpPort, script, acct;
+const call = client(() => base);
+const smtpMail = [];
+const scriptMail = [];
+let smtpPass = 'abcdefghijklmnop';
+
+// A tiny SMTP server: AUTH PLAIN/LOGIN, no TLS. Keeps each message it receives.
+function startSmtp() {
+  return new Promise((resolve) => {
+    const s = net.createServer((sock) => {
+      let data = false, buf = '', msg = { rcpt: [] }, authStep = 0, user = '';
+      const say = (l) => sock.write(l + '\r\n');
+      say('220 test ESMTP');
+      sock.on('data', (chunk) => {
+        buf += chunk.toString();
+        let i;
+        while ((i = buf.indexOf('\r\n')) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (data) { if (line === '.') { data = false; smtpMail.push(msg); msg = { rcpt: [] }; say('250 OK queued'); } else msg.body = (msg.body || '') + line + '\n'; continue; }
+          if (authStep === 1) { user = Buffer.from(line, 'base64').toString(); authStep = 2; say('334 UGFzc3dvcmQ6'); continue; }
+          if (authStep === 2) { authStep = 0; Buffer.from(line, 'base64').toString() === smtpPass ? say('235 OK') : say('535 5.7.8 Username and Password not accepted'); continue; }
+          const cmd = line.toUpperCase();
+          if (cmd.startsWith('EHLO')) { sock.write('250-test\r\n250-AUTH PLAIN LOGIN\r\n250 OK\r\n'); }
+          else if (cmd.startsWith('AUTH PLAIN')) { const parts = Buffer.from(line.split(' ')[2] || '', 'base64').toString().split('\0'); parts[2] === smtpPass ? say('235 OK') : say('535 5.7.8 Username and Password not accepted'); }
+          else if (cmd.startsWith('AUTH LOGIN')) { authStep = 1; say('334 VXNlcm5hbWU6'); }
+          else if (cmd.startsWith('MAIL FROM')) { msg.from = line.slice(10); say('250 OK'); }
+          else if (cmd.startsWith('RCPT TO')) { msg.rcpt.push(line.slice(8)); say('250 OK'); }
+          else if (cmd === 'DATA') { data = true; say('354 go'); }
+          else if (cmd === 'QUIT') { say('221 bye'); sock.end(); }
+          else say('250 OK');
+        }
+      });
+      sock.on('error', () => {});
+    }).listen(0, '127.0.0.1', () => resolve(s));
+  });
+}
+
+before(async () => {
+  smtpSrv = await startSmtp(); smtpPort = smtpSrv.address().port;
+  script = await mockServer((req, b, res) => {
+    const j = JSON.parse(b);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (j.secret !== 'script-secret') return res.end(JSON.stringify({ ok: false, error: 'Wrong secret' }));
+    scriptMail.push(j); res.end(JSON.stringify({ ok: true }));
+  });
+  dir = setupEnv({ EMAIL_USER: 'me@gmail.test', EMAIL_PASS: 'abcd efgh ijkl mnop', SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtpPort) });
+  await require('../src/lib/store').initStore();
+  server = require('../src/app').createApp().listen(0);
+  base = `http://127.0.0.1:${server.address().port}`;
+  key = (await call('POST', '/api/admin/apps', { admin: true, body: { name: 'Shop', contactEmail: 'owner@shop.test' } })).body.apiKey;
+  acct = (await call('POST', '/api/account/signup', { body: { email: 'm@example.com', password: 'secret123' } })).body.token;
+});
+after(async () => {
+  for (const k of ['EMAIL_USER', 'EMAIL_PASS', 'SMTP_HOST', 'SMTP_PORT', 'GMAIL_SCRIPT_URL', 'GMAIL_SCRIPT_SECRET', 'MAIL_SEND_FOR_ALL']) delete process.env[k];
+  server.close(); smtpSrv.close(); script.server.close();
+  await require('../src/lib/store').getStore().close?.();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('an app sends an email through Gmail/SMTP (EMAIL_USER + EMAIL_PASS)', async () => {
+  const r = await call('POST', '/api/v1/mail/send', { key, body: { to: 'jo@example.com', subject: 'Welcome', html: '<p>Hi <b>Jo</b></p>' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([r.body.sent, r.body.via], [true, 'gmail']);
+  const m = smtpMail.at(-1);
+  assert.match(m.from, /me@gmail\.test/);
+  assert.deepEqual(m.rcpt, ['<jo@example.com>']);
+  assert.match(m.body, /Subject: Welcome/);
+  assert.equal((await call('GET', '/api/health')).body.services.mail.configured, true);
+});
+
+test('the contact form and one-time codes are emailed through Gmail too', async () => {
+  const c = await call('POST', '/api/v1/mail/contact', { key, body: { name: 'Thabo', email: 'thabo@example.com', message: 'Do you deliver?' } });
+  assert.equal(c.body.emailed, true);
+  assert.deepEqual(smtpMail.at(-1).rcpt, ['<owner@shop.test>']);
+  const o = await call('POST', '/api/v1/otp/send', { key, body: { to: 'lindi@example.com' } });
+  assert.equal(o.status, 200, JSON.stringify(o.body));
+  assert.deepEqual(smtpMail.at(-1).rcpt, ['<lindi@example.com>']);
+});
+
+test('clear errors: bad addresses, wrong Gmail password', async () => {
+  assert.equal((await call('POST', '/api/v1/mail/send', { key, body: { to: 'nope', subject: 'x', text: 'y' } })).status, 400);
+  assert.equal((await call('POST', '/api/v1/mail/send', { key, body: { to: 'a@b.co', text: 'y' } })).status, 400);
+  smtpPass = 'something-else';
+  const r = await call('POST', '/api/v1/mail/send', { key, body: { to: 'jo@example.com', subject: 'x', text: 'y' } });
+  assert.equal(r.status, 502);
+  assert.match(r.body.error, /App Password/);
+  smtpPass = 'abcdefghijklmnop';
+});
+
+test('only the server owner’s apps can send any email (unless MAIL_SEND_FOR_ALL=on)', async () => {
+  const mine = (await call('POST', '/api/admin/apps', { headers: { 'x-account-token': acct }, body: { name: 'Someone' } })).body.apiKey;
+  assert.equal((await call('POST', '/api/v1/mail/send', { key: mine, body: { to: 'x@example.com', subject: 's', text: 't' } })).status, 403);
+  process.env.MAIL_SEND_FOR_ALL = 'on';
+  assert.equal((await call('POST', '/api/v1/mail/send', { key: mine, body: { to: 'x@example.com', subject: 's', text: 't' } })).status, 200);
+  delete process.env.MAIL_SEND_FOR_ALL;
+});
+
+test('when SMTP is blocked (Render free plan), the Gmail script over HTTPS sends instead', async () => {
+  process.env.SMTP_PORT = '1';   // nothing listens there: like a blocked port
+  process.env.GMAIL_SCRIPT_URL = script.url; process.env.GMAIL_SCRIPT_SECRET = 'script-secret';
+  const r = await call('POST', '/api/v1/mail/send', { key, body: { to: ['a@example.com', 'b@example.com'], subject: 'Receipt', text: 'Thanks!' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.via, 'gmail-script');
+  assert.deepEqual([scriptMail.at(-1).to, scriptMail.at(-1).subject, scriptMail.at(-1).text], ['a@example.com,b@example.com', 'Receipt', 'Thanks!']);
+  // The console shows what is set up, and the owner can send a test.
+  const st = (await call('GET', '/api/admin/mail', { admin: true })).body;
+  assert.deepEqual(st.providers.map((p) => [p.id, p.ready]), [['gmail', true], ['gmail-script', true], ['resend', false]]);
+  assert.match(st.script, /function doPost/);
+  assert.equal((await call('POST', '/api/admin/mail/test', { admin: true, body: { to: 'me@example.com' } })).body.via, 'gmail-script');
+  assert.equal((await call('POST', '/api/admin/mail/test', { headers: { 'x-account-token': acct }, body: { to: 'me@example.com' } })).status, 403);
+  // Wrong script secret: the reason comes back.
+  process.env.GMAIL_SCRIPT_SECRET = 'wrong';
+  const bad = await call('POST', '/api/v1/mail/send', { key, body: { to: 'a@example.com', subject: 's', text: 't' } });
+  assert.equal(bad.status, 502);
+  assert.match(bad.body.error, /Wrong secret/);
+});

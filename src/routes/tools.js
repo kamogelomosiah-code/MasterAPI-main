@@ -165,7 +165,7 @@ router.post('/otp/send', ah(async (req, res) => {
   const t = target(b);
   const deliver = b.deliver === 'none' ? 'none' : 'email';
   if (deliver === 'email' && !EMAIL.test(t.to)) throw bad('Only email addresses can be sent a code by this server. For a phone, use "deliver": "none" and send the code with your SMS provider.');
-  if (deliver === 'email' && !mail.enabled()) throw new ApiError(503, 'Email is not set up on this server (RESEND_API_KEY). Use "deliver": "none" to get the code back and send it yourself.');
+  if (deliver === 'email' && !mail.enabled()) throw new ApiError(503, 'Email is not set up on this server (EMAIL_USER + EMAIL_PASS for Gmail, or RESEND_API_KEY). Use "deliver": "none" to get the code back and send it yourself.');
   if (!allowTo(`${req.client.id}:${t.to}`) || !allowApp(req.client.id)) { res.set('Retry-After', '600'); throw new ApiError(429, 'Too many codes sent. Please wait a few minutes.'); }
   const minutes = Math.min(60, Math.max(1, Number(b.minutes) || 10));
   const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');

@@ -275,6 +275,8 @@
       mail: {
         /** contact({ name, email, subject?, message }) → { saved, emailed } */
         contact: function (b) { return request('POST', '/mail/contact', b); },
+        /** send({ to, subject, text | html, cc?, bcc?, replyTo? }) → { sent, via }. Server owner's apps only. */
+        send: function (b) { return request('POST', '/mail/send', b); },
       },
     };
     return api;
