@@ -23,11 +23,11 @@ const config = {
   hfUrl: env.HF_API_URL || 'https://router.huggingface.co/v1/chat/completions',
   /** Models tried in order: HF_MODEL first, then HF_MODELS (comma-separated), then these defaults. */
   // Small, free, good at following instructions and writing JSON (Apache-2.0): Qwen3 4B first, then smaller/larger Qwen and Llama as fallbacks.
-  hfModels: [env.HF_MODEL, ...(env.HF_MODELS || '').split(','), 'Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'meta-llama/Llama-3.2-3B-Instruct', 'deepseek-ai/DeepSeek-V4-Flash']
+  hfModels: [env.HF_MODEL, ...(env.HF_MODELS || '').split(','), 'Qwen/Qwen4-35B-A3B:cheapest', 'Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'meta-llama/Llama-3.2-3B-Instruct', 'deepseek-ai/DeepSeek-V4-Flash']
     .map((m) => (m || '').trim()).filter((m, i, all) => m && all.indexOf(m) === i),
-  hfTimeoutMs: Number(env.HF_TIMEOUT_MS) || 25000,
+  hfTimeoutMs: Number(env.HF_TIMEOUT_MS) || 45000,   // bigger models (DeepSeek, Qwen 35B) can take a while
   /** Total time one chat request may take across all models. */
-  aiDeadlineMs: Number(env.AI_DEADLINE_MS) || 55000,
+  aiDeadlineMs: Number(env.AI_DEADLINE_MS) || 90000,
   /** How long one streamed reply may take in total. */
   aiStreamMs: Number(env.AI_STREAM_MS) || 120000,
   aiPerMinute: Number(env.AI_PER_MINUTE) || 20,
