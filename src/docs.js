@@ -83,7 +83,7 @@ module.exports = {
     ids: ['GET /api/v1/ids/uuid?count', 'GET /api/v1/ids/short?length&count', 'POST /api/v1/ids/sequence/:name {prefix?, pad?} → {id: "INV-0001"}', 'GET /api/v1/qr?text&format=svg|png&size (image)', 'POST /api/v1/qr {text, format?, size?} → {dataUrl}'],
     otp: ['POST /api/v1/otp/send {to, purpose?, deliver?: "email"|"none", minutes?}', 'POST /api/v1/otp/verify {to, code, purpose?} → {valid}'],
     aiStreaming: 'POST /api/v1/ai/chat {…, stream: true} → Server-Sent Events: data: {"delta"} … data: {"done", "reply", "model"}. Admin: GET/PUT /api/admin/ai/models {models: [...]} sets the model order (first is the default).',
-    mail: ['POST /api/v1/mail/contact {name, email, subject?, message} — saves the message (collection contact_messages) and emails the app\'s contact address'],
+    mail: ['POST /api/v1/mail/send {to, subject, text | html, cc?, bcc?, replyTo?} → {sent, via} — server owner\'s apps (or MAIL_SEND_FOR_ALL=on); sent with Gmail (EMAIL_USER/EMAIL_PASS), the Gmail script, or Resend', 'POST /api/v1/mail/contact {name, email, subject?, message} — saves the message (collection contact_messages) and emails the app\'s contact address'],
   },
   webhooks: 'Set webhookUrl on an app to receive POSTs on document.created / updated / deleted. Verify X-MasterAPI-Signature = HMAC-SHA256(body, webhookSecret).',
 };

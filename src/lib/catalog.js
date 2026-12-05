@@ -11,7 +11,7 @@ const SERVICES = [
   { id: 'files', name: 'Files', description: 'Upload, download and organise any file in folders.', routes: ['/files'], match: starts('/files') },
   { id: 'docs', name: 'Documents', description: 'Read PDF and Word files and pull out fields (CV, bank statement, receipt).', routes: ['/docs', '/ai/extract'], match: starts('/docs', '/ai/extract') },
   { id: 'ai', name: 'AI chat & writing', description: 'Chat, write, summarise, analyse, and make Word or PowerPoint files.', routes: ['/ai'], match: starts('/ai'), needs: 'ai' },
-  { id: 'mail', name: 'Contact mail', description: 'Contact-form messages are saved and emailed to you.', routes: ['/mail'], match: starts('/mail'), needs: 'mail' },
+  { id: 'mail', name: 'Email', description: 'Send emails from your Gmail (welcome mails, receipts, alerts), and contact-form messages that are saved and emailed to you.', routes: ['/mail'], match: starts('/mail'), needs: 'mail' },
   { id: 'web', name: 'Web reader & scraper', description: 'Read a web page, JSON or PDF from a link, or scrape it: pick out text, links, prices and tables with CSS selectors.', routes: ['/web'], match: starts('/web') },
   { id: 'weather', name: 'Weather', description: 'Current weather and a 7-day forecast for any city or coordinates.', routes: ['/weather'], match: starts('/weather') },
   { id: 'currency', name: 'Currency exchange', description: 'Daily exchange rates and conversions for 30+ currencies (ZAR, USD, EUR…).', routes: ['/currency'], match: starts('/currency') },
@@ -32,10 +32,10 @@ const serviceFor = (path) => SERVICES.find((s) => s.match(path)) || null;
 /** The services an app has on. */
 const enabledFor = (app) => (Array.isArray(app?.services) ? app.services.filter((id) => IDS.includes(id)) : IDS.slice());
 
-/** Whether the server itself is set up for a service (AI needs a model provider, mail needs RESEND_API_KEY). */
+/** Whether the server itself is set up for a service (AI needs a model provider, mail needs Gmail or Resend). */
 function readiness(s) {
   if (s.needs === 'ai' && !require('./ai').enabled()) return { ready: false, hint: 'Add a free AI key on the server (e.g. GROQ_API_KEY or GEMINI_API_KEY) to use this.' };
-  if (s.needs === 'mail' && !config.resendKey) return { ready: true, hint: 'Messages are saved. They are also emailed once RESEND_API_KEY is set on the server.' };
+  if (s.needs === 'mail' && !require('./mail').enabled()) return { ready: true, hint: 'Contact messages are saved. To send email, add EMAIL_USER + EMAIL_PASS (Gmail App Password) or RESEND_API_KEY on the server.' };
   return { ready: true };
 }
 

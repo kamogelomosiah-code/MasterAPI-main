@@ -65,6 +65,15 @@ router.get('/ai/openrouter-models', ah(async (req, res) => {
   catch (e) { res.status(502).json({ error: `Could not load OpenRouter's model list (${e.message}). Type a model id instead, e.g. openrouter:openrouter/free.` }); }
 }));
 
+/** Email: which ways of sending are set up, the Gmail script to deploy, and a test send (owner only). */
+router.get('/mail', (req, res) => { const mail = require('../lib/mail'); res.json({ providers: mail.status(), from: req.admin ? mail.fromAddress() : undefined, script: req.admin ? mail.SCRIPT : undefined }); });
+router.post('/mail/test', adminOnly, ah(async (req, res) => {
+  const to = String((req.body || {}).to || process.env.EMAIL_USER || '').trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw bad('Say where to send the test: { "to": "you@example.com" }');
+  try { const r = await require('../lib/mail').send({ to, subject: 'MasterAPI test email', text: 'It works! Your API can send email.', html: '<p>It works! Your API can send email.</p>' }); res.json({ ok: true, to, via: r.provider }); }
+  catch (e) { res.json({ ok: false, error: e.message }); }
+}));
+
 /** The console's name and icon. PUT { name?, icon?: data URL | null }. */
 router.get('/branding', ah(async (req, res) => res.json({ data: await require('../lib/branding').get() })));
 router.put('/branding', adminOnly, ah(async (req, res) => res.json({ data: await require('../lib/branding').set(req.body) })));

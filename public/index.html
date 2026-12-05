@@ -462,7 +462,7 @@ async function renderApps() {
   const status = hl && isAdmin() && h('div', { class: 'chips', id: 'service-status', style: 'margin-bottom:14px' },
     pill(hl.persistent, hl.persistent ? 'Storage: MongoDB' : 'Storage: file (lost on restart)', !hl.persistent),
     pill(hl.services.ai.configured, hl.services.ai.configured ? 'AI: on' : 'AI: off (add an AI key, e.g. OPENROUTER_API_KEY)'),
-    pill(hl.services.mail.configured, hl.services.mail.configured ? 'Mail: on' : 'Mail: off (set RESEND_API_KEY)'),
+    pill(hl.services.mail.configured, hl.services.mail.configured ? 'Mail: on' : 'Mail: off (add EMAIL_USER + EMAIL_PASS)'),
     h('span', { class: 'tag' }, 'v' + hl.version));
   const warn = isAdmin() && hl?.warnings?.length ? h('div', { class: 'card', style: 'border-color:#6b2222' }, hl.warnings.map((w) => h('p', { class: 'muted', style: 'margin:2px 0;color:#fecaca' }, '⚠ ' + w))) : null;
   root.append(
@@ -987,11 +987,41 @@ const PANELS = {
   },
 
   async mail(root) {
+    // Send any email (the server owner's apps), and how email is set up.
+    const st = await run(() => admin('/mail'));
+    const app = currentApp();
+    if (isAdmin() || !app.ownerId) {
+      const to = h('input', { type: 'email', placeholder: 'person@example.com', required: true, multiple: true });
+      const subj = h('input', { value: 'Hello from MasterAPI', required: true });
+      const body = h('textarea', { rows: 4, required: true }, 'Hi! This email was sent through MasterAPI.');
+      const asHtml = h('input', { type: 'checkbox', style: 'width:auto' });
+      const go = h('button', { class: 'btn primary' }, 'Send email');
+      const r1 = out();
+      root.append(h('h3', {}, 'Send an email'), h('p', { class: 'muted' }, 'Sends from the server’s Gmail (or Resend). Use it for welcome emails, receipts and alerts.'),
+        h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+          const x = await run(() => appApi('/mail/send', { method: 'POST', body: { to: to.value.split(',').map((v) => v.trim()).filter(Boolean), subject: subj.value, ...(asHtml.checked ? { html: body.value } : { text: body.value }) } }), 'Email sent');
+          if (x) showOut(r1, `✓ Sent to ${x.to.join(', ')} (via ${x.via})`);
+        }); } }, h('div', { class: 'row' }, field('To (comma-separated)', to, 'flex:2 1 240px'), field('Subject', subj, 'flex:2 1 240px')), body,
+          h('label', { style: 'display:flex;gap:8px;align-items:center;margin:0' }, asHtml, 'The text is HTML'), go), r1,
+        codeHint("api.mail.send({ to: 'jo@example.com', subject: 'Welcome', html: '<b>Hi Jo</b>' })   ·   POST /api/v1/mail/send"));
+    }
+    if (isAdmin() && st) {
+      const testTo = h('input', { type: 'email', placeholder: 'where to send the test' });
+      const tr = out();
+      root.append(h('details', { style: 'margin:18px 0' }, h('summary', { style: 'cursor:pointer' }, h('b', {}, 'How email is set up (server owner)')),
+        h('div', { class: 'stack', style: 'margin-top:10px' },
+          h('div', { class: 'list' }, st.providers.map((p) => h('div', { class: 'item' }, h('div', { class: 'info' }, h('b', {}, p.name), h('span', { class: 'muted', style: 'font-size:.82rem' }, p.ready ? 'Set up' : 'Add ' + p.env + ' on Render'), p.note && h('span', { class: 'muted', style: 'display:block;font-size:.8rem;color:#fcd34d' }, p.note)),
+            h('span', { class: 'tag ' + (p.ready ? 'ok' : '') }, p.ready ? 'Ready' : 'Not set')))),
+          h('p', { class: 'muted' }, 'Gmail: turn on 2-Step Verification in your Google account, make an App Password (myaccount.google.com/apppasswords), then add EMAIL_USER (your Gmail address) and EMAIL_PASS (the 16-letter app password) on Render. Render’s free plan blocks SMTP, so on the free plan also deploy the Gmail script below. It sends from the same Gmail over HTTPS.'),
+          h('details', {}, h('summary', { style: 'cursor:pointer' }, 'The Gmail script (for Render’s free plan)'), h('pre', { style: 'max-height:340px' }, st.script), h('button', { class: 'btn small', type: 'button', onclick: () => copy(st.script) }, 'Copy script')),
+          h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const b = e.submitter; busy(b, async () => { const x = await run(() => admin('/mail/test', { method: 'POST', body: { to: testTo.value.trim() } })); if (x) showOut(tr, x.ok ? `✓ Sent to ${x.to} via ${x.via}` : '✗ ' + x.error.replace(/; /g, '\n✗ ')); }); } },
+            field('Send a test email to', testTo, 'flex:3 1 240px'), h('button', { class: 'btn' }, 'Send test')), tr)));
+    }
     const name = h('input', { value: 'Console test' }), email = h('input', { type: 'email', placeholder: 'you@example.com', required: true });
     const subject = h('input', { value: 'Test message' }), message = h('textarea', { rows: 3, required: true }, 'Hello! This is a test from the MasterAPI console.');
     const go = h('button', { class: 'btn primary' }, 'Send test message');
     const res = out();
-    root.append(h('h3', {}, 'Contact mail'), h('p', { class: 'muted' }, 'Sends a message the same way your contact form would. It is always saved; it is emailed when mail is set up and the app has a contact email (Apps → Details).'),
+    root.append(h('h3', { style: 'margin-top:18px' }, 'Contact form'), h('p', { class: 'muted' }, 'Sends a message the same way your contact form would. It is always saved; it is emailed when mail is set up and the app has a contact email (Apps → Details).'),
       h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
         const r = await run(() => appApi('/mail/contact', { method: 'POST', body: { name: name.value, email: email.value, subject: subject.value, message: message.value } }));
         if (r) { showOut(res, r); renderInbox(); }
