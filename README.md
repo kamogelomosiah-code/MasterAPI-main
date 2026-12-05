@@ -49,7 +49,7 @@ Also available as an ES module (`import MasterAPI from 'https://YOUR-API/sdk.mjs
 npm install
 cp .env.example .env     # set MASTER_KEY and TOKEN_SECRET (and MONGODB_URI)
 npm start                # http://localhost:3000  — docs at /api/docs
-npm test                 # 108 end-to-end tests
+npm test                 # 112 end-to-end tests
 ```
 
 To run the tests against a real MongoDB, set `TEST_MONGODB_URI`. The tests use a throwaway database and drop it afterwards.
@@ -77,6 +77,9 @@ The home page (`/`) is a simple console. Sign in with your `MASTER_KEY` to:
 - **Data** – browse collections, search, create, edit and delete documents
 - **Users** – see, disable or delete the people who signed up through an app
 - **Settings & counters** – edit key-value settings and counters
+- **Services** – choose which services each app can use (Data, User accounts, Settings & counters, Files, Documents, AI chat & writing, Contact mail, Web reader, Automation agent), see which ones still need setting up on the server, and use any of them right there: chat with the AI, upload and download files, read or extract a PDF/Word file, send a test contact message and read the inbox, read a web page, run or save an agent goal
+
+You can also add a user from the **Users** tab, and pick an app's services when you create it or later under **Details**. A service that is off answers `403` with a message that says how to turn it on.
 
 The console works through the same API your apps use. With your master key it can also act as any app by sending `X-Master-Key` and `X-App-Id` instead of an app key.
 
@@ -93,9 +96,10 @@ The response has `apiKey` (`mk_live_…`). **It is shown only once.** Only a has
 | Admin route | |
 |---|---|
 | `GET /api/admin/apps` | list apps |
-| `POST /api/admin/apps` | create (`name`, `description`, `rateLimitPerMinute`, `allowedOrigins`, `webhookUrl`) |
+| `GET /api/admin/services` | the services an app can use, and whether this server is set up for each |
+| `POST /api/admin/apps` | create (`name`, `description`, `rateLimitPerMinute`, `allowedOrigins`, `webhookUrl`, `contactEmail`, `services`) |
 | `GET /api/admin/apps/:id` | details, collections, 30-day usage, webhook secret |
-| `PATCH /api/admin/apps/:id` | change settings; `{"active": false}` disables it |
+| `PATCH /api/admin/apps/:id` | change settings; `{"active": false}` disables it; `{"services": ["data","files"]}` turns services on or off |
 | `POST /api/admin/apps/:id/rotate-key` | new key; the old one stops working |
 | `DELETE /api/admin/apps/:id?purge=true` | delete (and with `purge`, all its data) |
 
@@ -250,7 +254,8 @@ index.js            starts the server
 src/config.js       environment settings
 src/app.js          Express app and routing
 src/lib/            storage (MongoDB / JSON), query language, keys & tokens, middleware, webhooks
-src/routes/         admin, data, users, services (kv, counters, AI)
+src/lib/catalog.js  the services an app can turn on or off
+src/routes/         admin, data, users, services (kv, counters), AI, mail, docs, files, assistant, web and agent
 public/index.html   the console (single page, no build step)
 render.yaml         Render Blueprint
 test/api.test.js    end-to-end tests

@@ -29,9 +29,11 @@ function throttle(req, res) {
 }
 
 /** The file (raw body or JSON { contentBase64 }) or text ({ text }) that was sent. */
+/** X-Filename may be URL-encoded (browsers can only send plain ASCII in headers). */
+const decodeName = (n) => { try { return decodeURIComponent(n); } catch { return n; } };
 async function input(req) {
   if (Buffer.isBuffer(req.body) && req.body.length) {
-    return { buf: req.body, filename: String(req.get('x-filename') || req.query.filename || '') };
+    return { buf: req.body, filename: decodeName(String(req.get('x-filename') || req.query.filename || '')) };
   }
   const b = req.body && typeof req.body === 'object' ? req.body : {};
   if (b.fileId || b.path) {

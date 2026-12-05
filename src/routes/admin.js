@@ -20,6 +20,9 @@ router.post('/ai/test', ah(async (req, res) => {
   }
 }));
 
+/** Every service an app can use, and whether this server is set up for it. */
+router.get('/services', (req, res) => res.json({ data: require('../lib/catalog').list() }));
+
 router.get('/apps', ah(async (req, res) => res.json({ data: await apps.listApps() })));
 router.post('/apps', ah(async (req, res) => {
   const { app, apiKey } = await apps.createApp(req.body || {});

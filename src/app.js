@@ -3,7 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const config = require('./config');
-const { requireApp } = require('./lib/middleware');
+const { requireApp, requireService } = require('./lib/middleware');
 const { ApiError } = require('./lib/errors');
 const { getStore } = require('./lib/store');
 const apps = require('./lib/apps');
@@ -61,7 +61,7 @@ function createApp() {
 
   // App (API key) routes — versioned under /api/v1
   const v1 = express.Router();
-  v1.use(requireApp);
+  v1.use(requireApp, requireService());
   v1.get('/me', (req, res) => res.json({ data: apps.view(req.client) }));
   v1.use('/data', require('./routes/data'));
   v1.use('/auth', require('./routes/users'));
@@ -74,7 +74,7 @@ function createApp() {
   v1.use('/', require('./routes/agent'));
   app.use('/api/v1', v1);
   // Old paths keep working for existing clients.
-  app.use('/api/data', requireApp, require('./routes/data'));
+  app.use('/api/data', requireApp, requireService('data'), require('./routes/data'));
 
   // The client library as an ES module: import MasterAPI from 'https://YOUR-API/sdk.mjs'
   app.get('/sdk.mjs', (req, res) => {

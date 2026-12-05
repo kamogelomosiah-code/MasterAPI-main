@@ -68,7 +68,16 @@ const optionalUser = (req, res, next) => {
   }
   next();
 };
+/** Stops calls to a service the app has turned off (Apps → Details in the console). Pass an id to check that service whatever the path. */
+const requireService = (fixedId) => (req, res, next) => {
+  const { SERVICES, serviceFor, enabledFor } = require('./catalog');
+  const s = fixedId ? SERVICES.find((x) => x.id === fixedId) : serviceFor(req.path);
+  if (s && !enabledFor(req.client).includes(s.id)) {
+    return next(new ApiError(403, `The ${s.name} service is turned off for this app. Turn it on in the console (Apps → Details → Services).`, { service: s.id }));
+  }
+  next();
+};
 const requireUser = (req, res, next) =>
   optionalUser(req, res, (err) => (err ? next(err) : req.user ? next() : next(unauthorized('Log in first (send Authorization: Bearer <token>)'))));
 
-module.exports = { requireAdmin, requireApp, optionalUser, requireUser };
+module.exports = { requireAdmin, requireApp, requireService, optionalUser, requireUser };

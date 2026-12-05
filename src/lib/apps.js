@@ -3,10 +3,11 @@ const { getStore, newId, now } = require('./store');
 const { newApiKey, sha256 } = require('./security');
 const { bad, notFound } = require('./errors');
 const config = require('../config');
+const catalog = require('./catalog');
 
 const NS = '_system:apps';
 const PUBLIC = ['id', 'name', 'description', 'keyPrefix', 'active', 'rateLimitPerMinute', 'allowedOrigins', 'webhookUrl', 'contactEmail', 'createdAt', 'updatedAt', 'lastUsedAt'];
-const view = (a) => a && Object.fromEntries(PUBLIC.filter((k) => k in a).map((k) => [k, a[k]]));
+const view = (a) => a && { ...Object.fromEntries(PUBLIC.filter((k) => k in a).map((k) => [k, a[k]])), services: catalog.enabledFor(a) };
 
 function checkFields(body, partial) {
   const out = {};
@@ -30,6 +31,12 @@ function checkFields(body, partial) {
     const e = String(body.contactEmail || '').trim();
     if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw bad('contactEmail must be a valid email address');
     out.contactEmail = e;
+  }
+  if ('services' in body) {
+    if (!Array.isArray(body.services)) throw bad(`services must be a list, e.g. ["data","files"]. Choose from: ${catalog.IDS.join(', ')}`);
+    const unknown = body.services.filter((id) => !catalog.IDS.includes(id));
+    if (unknown.length) throw bad(`Unknown service: ${unknown.join(', ')}. Choose from: ${catalog.IDS.join(', ')}`);
+    out.services = catalog.IDS.filter((id) => body.services.includes(id));
   }
   if ('webhookUrl' in body) {
     const u = String(body.webhookUrl || '');

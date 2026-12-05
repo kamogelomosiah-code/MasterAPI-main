@@ -1,7 +1,7 @@
 // Machine-readable endpoint list served at GET /api/docs.
 module.exports = {
   name: 'MasterAPI',
-  version: '3.0.0',
+  version: require('../package.json').version,
   description: 'One backend for all your apps: data CRUD, user accounts, key-value storage, counters, webhooks, AI chat and a contact-mail service.',
   auth: {
     apps: 'Send your app key in the X-API-Key header on every /api/v1 request.',
@@ -11,8 +11,9 @@ module.exports = {
   endpoints: {
     public: ['GET /api/health', 'GET /api/docs'],
     admin: [
-      'GET /api/admin/apps', 'POST /api/admin/apps {name, description?, rateLimitPerMinute?, allowedOrigins?, webhookUrl?}',
-      'GET /api/admin/apps/:id', 'PATCH /api/admin/apps/:id', 'POST /api/admin/apps/:id/rotate-key', 'DELETE /api/admin/apps/:id?purge=true',
+      'GET /api/admin/services — the services an app can use, and whether this server is set up for each',
+      'GET /api/admin/apps', 'POST /api/admin/apps {name, description?, rateLimitPerMinute?, allowedOrigins?, webhookUrl?, contactEmail?, services?: ["data","accounts","settings","files","docs","ai","mail","web","agent"]}',
+      'GET /api/admin/apps/:id', 'PATCH /api/admin/apps/:id {…same fields; services turns services on or off for the app (403 when an app calls a service that is off)}', 'POST /api/admin/apps/:id/rotate-key', 'DELETE /api/admin/apps/:id?purge=true',
     ],
     app: ['GET /api/v1/me'],
     data: [

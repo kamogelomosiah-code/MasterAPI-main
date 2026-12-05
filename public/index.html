@@ -59,6 +59,15 @@
   .chips button { background:var(--panel); border:1px solid var(--line); border-radius:99px; padding:5px 14px; cursor:pointer }
   .chips button.on { border-color:var(--accent); color:var(--accent) }
   .empty { text-align:center; color:var(--muted); padding:36px 12px; border:1px dashed var(--line); border-radius:14px }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px; margin-bottom:18px }
+  .svc { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px }
+  .svc.open { border-color:var(--accent) }
+  .svc .head { display:flex; justify-content:space-between; gap:8px; align-items:center }
+  .svc p { margin:0; flex:1 }
+  .checks { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:6px }
+  .checks label { display:flex; align-items:center; gap:6px; margin:0; color:var(--text); font-size:.85rem; cursor:pointer }
+  .checks input { width:auto; accent-color:var(--accent) }
+  .stack > * + * { margin-top:10px }
   .pager { display:flex; gap:10px; align-items:center; justify-content:center; margin-top:14px }
 
   /* Login + dialog + toast */
@@ -103,6 +112,7 @@
     <button data-tab="data">Data</button>
     <button data-tab="users">Users</button>
     <button data-tab="settings">Settings &amp; counters</button>
+    <button data-tab="services">Services</button>
     <div class="sp"></div>
     <div class="status"><span class="dot" id="dot"></span><span id="st">Checking…</span></div>
     <button id="setupLink" onclick="location.href='/setup'">Setup guide &amp; connect an app</button>
@@ -114,6 +124,7 @@
     <section id="tab-data" class="hidden"></section>
     <section id="tab-users" class="hidden"></section>
     <section id="tab-settings" class="hidden"></section>
+    <section id="tab-services" class="hidden"></section>
   </main>
 </div>
 
@@ -148,11 +159,21 @@ const fmtDate = (s) => (s ? new Date(s).toLocaleString() : '');
 const state = { key: '', apps: [], appId: '', collection: '', tab: 'apps' };
 try { state.key = sessionStorage.getItem('mk') || ''; state.appId = sessionStorage.getItem('app') || ''; } catch {}
 
-async function request(path, { method = 'GET', body, app } = {}) {
+// body: JSON to send. file: a File/Blob sent as the raw body (uploads). blob: true returns { blob, name } (downloads).
+async function request(path, { method = 'GET', body, app, file, blob } = {}) {
   const headers = { 'X-Master-Key': state.key };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let payload;
+  if (file) { headers['Content-Type'] = !file.type || /json/i.test(file.type) ? 'application/octet-stream' : file.type; if (file.name) headers['X-Filename'] = encodeURIComponent(file.name); payload = file; }
+  else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
   if (app) headers['X-App-Id'] = state.appId;
-  const r = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let r;
+  try { r = await fetch(path, { method, headers, body: payload }); }
+  catch { throw new Error('Could not reach the API. Check your connection (a sleeping free server can take 30 seconds to wake up).'); }
+  if (blob && r.ok) {
+    const cd = r.headers.get('content-disposition') || '';
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+    return { blob: await r.blob(), name: m ? decodeURIComponent(m[1]) : 'download' };
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     if (r.status === 401 && path.startsWith('/api/admin')) signOut();
@@ -204,24 +225,38 @@ function show(tab) {
   state.tab = tab;
   for (const b of document.querySelectorAll('nav [data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
   for (const s of document.querySelectorAll('main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + tab);
-  ({ apps: renderApps, data: renderData, users: renderUsers, settings: renderSettings })[tab]();
+  ({ apps: renderApps, data: renderData, users: renderUsers, settings: renderSettings, services: renderServices })[tab]();
 }
 
 async function loadApps() {
   state.apps = (await admin('/apps')).data;
   if (!state.apps.some((a) => a.id === state.appId)) setApp(state.apps[0]?.id || '');
+  if (!state.services) state.services = (await admin('/services')).data;
+}
+const currentApp = () => state.apps.find((a) => a.id === state.appId);
+// Tick boxes for the services an app can use. Returns the element; read the choice with .value().
+function servicePicker(selected) {
+  const on = new Set(selected || (state.services || []).map((s) => s.id));
+  const boxes = (state.services || []).map((s) => {
+    const cb = h('input', { type: 'checkbox', value: s.id, checked: on.has(s.id) });
+    return h('label', { title: s.description }, cb, s.name);
+  });
+  const el = h('div', { class: 'checks' }, boxes);
+  el.value = () => boxes.map((l) => l.firstChild).filter((cb) => cb.checked).map((cb) => cb.value);
+  return el;
 }
 
 // ---------- Apps ----------
 async function renderApps() {
   const root = clear($('#tab-apps'));
   await run(loadApps);
-  const name = h('input', { id: 'newName', placeholder: 'e.g. My shop', maxlength: 80 });
+  const name = h('input', { id: 'newName', placeholder: 'e.g. My shop', maxlength: 80, required: true });
   const origins = h('input', { placeholder: 'https://mysite.com, https://other.com (optional)' });
   const hook = h('input', { placeholder: 'https://… (optional)' });
+  const picker = servicePicker();
   const create = async () => {
     const r = await run(() => admin('/apps', { method: 'POST', body: {
-      name: name.value, allowedOrigins: origins.value.split(',').map((s) => s.trim()).filter(Boolean), webhookUrl: hook.value.trim() } }), 'App created');
+      name: name.value, allowedOrigins: origins.value.split(',').map((s) => s.trim()).filter(Boolean), webhookUrl: hook.value.trim(), services: picker.value() } }), 'App created');
     if (!r) return;
     setApp(r.data.id);
     showSecret('Your API key', 'Copy it now — it is only shown once. Your app sends it in the X-API-Key header.', r.apiKey, r.data.name);
@@ -240,12 +275,14 @@ async function renderApps() {
     h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); create(); } },
       h('h3', {}, 'New app'),
       h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Name'), name), h('div', {}, h('label', {}, 'Allowed websites'), origins), h('div', {}, h('label', {}, 'Webhook URL'), hook),
-        h('button', { class: 'btn primary' }, 'Create app'))),
+        h('button', { class: 'btn primary' }, 'Create app')),
+      h('label', { style: 'margin-top:12px' }, 'Services this app can use (change any time)'), picker),
     state.apps.length ? h('div', { class: 'list' }, state.apps.map(appRow)) : h('div', { class: 'empty' }, 'No apps yet. Create your first one above.'));
 }
 function appRow(a) {
   return h('div', { class: 'item' },
-    h('div', { class: 'info' }, h('b', {}, a.name), h('span', { class: 'muted' }, `${a.keyPrefix}… · ${a.rateLimitPerMinute}/min · created ${fmtDate(a.createdAt)}`)),
+    h('div', { class: 'info' }, h('b', {}, a.name), h('span', { class: 'muted' }, `${a.keyPrefix}… · ${a.rateLimitPerMinute}/min · created ${fmtDate(a.createdAt)}`),
+      h('span', { class: 'muted', style: 'display:block;font-size:.8rem' }, 'Services: ' + ((a.services || []).map((id) => state.services?.find((s) => s.id === id)?.name || id).join(', ') || 'none'))),
     h('span', { class: 'tag ' + (a.active ? 'ok' : 'off') }, a.active ? 'Active' : 'Disabled'),
     h('div', { class: 'actions' },
       h('button', { class: 'btn small', onclick: () => appDetails(a) }, 'Details'),
@@ -267,15 +304,17 @@ async function appDetails(a) {
   const origins = h('input', { value: (d.allowedOrigins || []).join(', ') });
   const hook = h('input', { value: d.webhookUrl || '' });
   const contact = h('input', { type: 'email', value: d.contactEmail || '', placeholder: 'Where contact messages are emailed' });
+  const picker = servicePicker(d.services);
   dialog(d.name, h('div', {},
     h('p', { class: 'muted' }, 'Collections: ' + (d.collections.length ? d.collections.join(', ') : 'none yet')),
     h('p', { class: 'muted' }, 'Last 7 days: ' + (d.usage.slice(0, 7).map((u) => `${u.day.slice(5)}: ${u.requests}${u.aiChats ? ` (${u.aiChats} AI)` : ''}`).join(' · ') || 'no requests yet')),
-    h('label', {}, 'Requests per minute'), edit, h('label', { style: 'margin-top:10px' }, 'Allowed websites (comma-separated)'), origins,
+    h('label', {}, 'Services'), picker,
+    h('label', { style: 'margin-top:10px' }, 'Requests per minute'), edit, h('label', { style: 'margin-top:10px' }, 'Allowed websites (comma-separated)'), origins,
     h('label', { style: 'margin-top:10px' }, 'Contact email (for the mail service)'), contact,
     h('label', { style: 'margin-top:10px' }, 'Webhook URL'), hook,
     h('label', { style: 'margin-top:10px' }, 'Webhook secret (to verify signatures)'), h('div', { class: 'secret' }, d.webhookSecret)),
     [{ label: 'Close' }, { label: 'Save', cls: 'primary', run: async () => {
-      if (!(await run(() => admin('/apps/' + a.id, { method: 'PATCH', body: { rateLimitPerMinute: Number(edit.value), allowedOrigins: origins.value.split(',').map((s) => s.trim()).filter(Boolean), webhookUrl: hook.value.trim(), contactEmail: contact.value.trim() } }), 'Saved'))) return false;
+      if (!(await run(() => admin('/apps/' + a.id, { method: 'PATCH', body: { rateLimitPerMinute: Number(edit.value), allowedOrigins: origins.value.split(',').map((s) => s.trim()).filter(Boolean), webhookUrl: hook.value.trim(), contactEmail: contact.value.trim(), services: picker.value() } }), 'Saved'))) return false;
       renderApps();
     } }]);
 }
@@ -340,7 +379,8 @@ async function renderUsers(q = '') {
   root.append(header('Users', 'People who signed up through your apps.', appPicker(() => renderUsers())));
   if (!state.apps.length) return root.append(noApps());
   const search = h('input', { placeholder: 'Search by name or email', value: q });
-  root.append(h('form', { class: 'row', style: 'margin-bottom:14px', onsubmit: (e) => { e.preventDefault(); renderUsers(search.value.trim()); } }, h('div', { style: 'flex:3 1 260px' }, search), h('button', { class: 'btn' }, 'Search')));
+  root.append(h('form', { class: 'row', style: 'margin-bottom:14px', onsubmit: (e) => { e.preventDefault(); renderUsers(search.value.trim()); } }, h('div', { style: 'flex:3 1 260px' }, search), h('button', { class: 'btn' }, 'Search'),
+    h('button', { class: 'btn primary', type: 'button', onclick: () => addUser(q) }, '+ Add user')));
   const r = await run(() => appApi('/auth/users?limit=50' + (q ? '&q=' + encodeURIComponent(q) : '')));
   if (!r) return;
   root.append(r.data.length ? h('div', { class: 'list' }, r.data.map((u) => h('div', { class: 'item' },
@@ -352,6 +392,16 @@ async function renderUsers(q = '') {
     : h('div', { class: 'empty' }, q ? 'No users match.' : 'No users yet.'));
 }
 
+function addUser(q) {
+  const email = h('input', { type: 'email', placeholder: 'person@example.com' }), name = h('input', { placeholder: 'optional' }), pw = h('input', { type: 'text', placeholder: '8+ characters, a letter and a number', autocomplete: 'off' });
+  dialog('Add user', h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Creates an account they can log in to from your app. Tell them the password; they can change it later.'),
+    h('div', {}, h('label', {}, 'Email'), email), h('div', {}, h('label', {}, 'Name'), name), h('div', {}, h('label', {}, 'Password'), pw)),
+    [{ label: 'Cancel' }, { label: 'Add user', cls: 'primary', run: async () => {
+      if (!(await run(() => appApi('/auth/register', { method: 'POST', body: { email: email.value.trim(), name: name.value.trim(), password: pw.value } }), 'User added'))) return false;
+      renderUsers(q);
+    } }]);
+}
+
 // ---------- Settings (key-value) & counters ----------
 async function renderSettings() {
   const root = clear($('#tab-settings'));
@@ -359,7 +409,7 @@ async function renderSettings() {
   root.append(header('Settings & counters', 'Small values your apps read and write: flags, config, view counts.', appPicker(renderSettings)));
   if (!state.apps.length) return root.append(noApps());
   const [kv, ct] = await Promise.all([run(() => appApi('/kv')), run(() => appApi('/counters'))]);
-  const k = h('input', { placeholder: 'key, e.g. theme' }), v = h('input', { placeholder: 'value (text, number or JSON)' });
+  const k = h('input', { placeholder: 'key, e.g. theme', required: true }), v = h('input', { placeholder: 'value (text, number or JSON)' });
   root.append(h('h3', { style: 'margin:6px 0 10px' }, 'Key-value store'),
     h('form', { class: 'card row', onsubmit: async (e) => { e.preventDefault(); let val = v.value; try { val = JSON.parse(val); } catch {}
       if (await run(() => appApi('/kv/' + encodeURIComponent(k.value.trim()), { method: 'PUT', body: { value: val } }), 'Saved')) renderSettings(); } },
@@ -369,7 +419,7 @@ async function renderSettings() {
       h('div', { class: 'actions' }, h('button', { class: 'btn small', onclick: () => { k.value = key; v.value = JSON.stringify(val); k.focus(); } }, 'Edit'),
         h('button', { class: 'btn small danger', onclick: async () => { await run(() => appApi('/kv/' + encodeURIComponent(key), { method: 'DELETE' }), 'Deleted'); renderSettings(); } }, 'Delete')))))
       : h('div', { class: 'empty' }, 'No settings saved yet.'));
-  const cn = h('input', { placeholder: 'counter name, e.g. page-views' });
+  const cn = h('input', { placeholder: 'counter name, e.g. page-views', required: true });
   root.append(h('h3', { style: 'margin:26px 0 10px' }, 'Counters'),
     h('form', { class: 'card row', onsubmit: async (e) => { e.preventDefault(); if (await run(() => appApi(`/counters/${encodeURIComponent(cn.value.trim())}/increment`, { method: 'POST', body: {} }), 'Counter updated')) renderSettings(); } },
       h('div', {}, cn), h('button', { class: 'btn primary' }, 'Create / +1')),
@@ -380,6 +430,170 @@ async function renderSettings() {
         h('button', { class: 'btn small danger', onclick: async () => { await run(() => appApi('/counters/' + encodeURIComponent(name), { method: 'DELETE' }), 'Deleted'); renderSettings(); } }, 'Delete')))))
       : h('div', { class: 'empty' }, 'No counters yet.'));
 }
+
+// ---------- Services: turn them on for an app, and use them from here ----------
+const svc = { open: '', prefix: '' };
+async function renderServices() {
+  const root = clear($('#tab-services'));
+  await run(loadApps);
+  root.append(header('Services', 'Choose what each app can use, then try any service right here as that app.', appPicker(() => { svc.open = ''; renderServices(); })));
+  if (!state.apps.length) return root.append(noApps());
+  const app = currentApp();
+  const on = new Set(app.services || []);
+  const toggle = async (id) => {
+    const next = on.has(id) ? [...on].filter((x) => x !== id) : [...on, id];
+    const name = state.services.find((s) => s.id === id).name;
+    if (await run(() => admin('/apps/' + app.id, { method: 'PATCH', body: { services: next } }), `${name} turned ${on.has(id) ? 'off' : 'on'} for ${app.name}`)) {
+      if (on.has(id) && svc.open === id) svc.open = '';
+      renderServices();
+    }
+  };
+  root.append(h('div', { class: 'grid' }, state.services.map((s) => h('div', { class: 'svc' + (svc.open === s.id ? ' open' : ''), 'data-service': s.id },
+    h('div', { class: 'head' }, h('b', {}, s.name), h('span', { class: 'tag ' + (on.has(s.id) ? 'ok' : '') }, on.has(s.id) ? 'On' : 'Off')),
+    h('p', { class: 'muted' }, s.description),
+    s.hint && h('p', { class: 'muted', style: `font-size:.8rem;color:${s.ready ? 'var(--muted)' : '#fca5a5'}` }, s.hint),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn small', onclick: () => toggle(s.id) }, on.has(s.id) ? 'Turn off' : 'Turn on'),
+      h('button', { class: 'btn small' + (on.has(s.id) ? ' primary' : ''), disabled: !on.has(s.id), onclick: () => {
+        if (['data', 'accounts', 'settings'].includes(s.id)) return show({ data: 'data', accounts: 'users', settings: 'settings' }[s.id]);
+        svc.open = svc.open === s.id ? '' : s.id; renderServices();
+      } }, svc.open === s.id ? 'Close' : 'Open'))))));
+  if (svc.open && on.has(svc.open)) {
+    const panel = h('div', { class: 'card', id: 'svc-panel' });
+    root.append(panel);
+    await PANELS[svc.open](panel);
+  }
+}
+const out = () => h('pre', { class: 'hidden' });
+const showOut = (el, v) => { el.textContent = typeof v === 'string' ? v : JSON.stringify(v, null, 2); el.classList.remove('hidden'); };
+const busy = async (btn, fn) => { btn.disabled = true; const t = btn.textContent; btn.textContent = 'Working…'; try { return await fn(); } finally { btn.disabled = false; btn.textContent = t; } };
+function saveBlob({ blob, name }) {
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+
+const PANELS = {
+  async ai(root) {
+    const tasks = (await run(() => appApi('/ai/tasks')))?.write || [];
+    const task = h('select', {}, h('option', { value: 'chat' }, 'Chat'), tasks.map((t) => h('option', { value: t }, t)));
+    const system = h('input', { placeholder: 'e.g. You are a friendly assistant for my shop (optional)' });
+    const text = h('textarea', { rows: 5, placeholder: 'Ask something, or paste the text to work on' });
+    const res = out();
+    const go = h('button', { class: 'btn primary' }, 'Send');
+    root.append(h('h3', {}, 'AI chat & writing'),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = task.value === 'chat'
+          ? await run(() => appApi('/ai/chat', { method: 'POST', body: { prompt: text.value, system: system.value.trim() || undefined } }))
+          : await run(() => appApi('/ai/write', { method: 'POST', body: { task: task.value, text: text.value, instructions: system.value.trim() || undefined } }));
+        if (r) showOut(res, (r.reply ?? r.text ?? '') + (r.model ? `\n\n— ${r.model}${r.ms ? `, ${(r.ms / 1000).toFixed(1)} s` : ''}` : ''));
+      }); } },
+      h('div', { class: 'row' }, h('div', { style: 'flex:0 1 180px' }, h('label', {}, 'What to do'), task), h('div', { style: 'flex:3 1 260px' }, h('label', {}, 'System prompt / instructions'), system)),
+      text, go), res);
+  },
+
+  async files(root) {
+    const r = await run(() => appApi('/files?limit=200' + (svc.prefix ? '&prefix=' + encodeURIComponent(svc.prefix) : '')));
+    const usage = await run(() => appApi('/files/usage'));
+    const pick = h('input', { type: 'file', multiple: true });
+    const up = h('button', { class: 'btn primary' }, 'Upload');
+    const upload = () => busy(up, async () => {
+      if (!pick.files.length) return toast('Choose a file first', true);
+      for (const f of pick.files) await run(() => appApi('/files?overwrite=true&path=' + encodeURIComponent(svc.prefix + f.name), { method: 'POST', file: f }), `Uploaded ${f.name}`);
+      renderServices();
+    });
+    const goTo = (p) => { svc.prefix = p; renderServices(); };
+    const crumbs = ['', ...svc.prefix.split('/').filter(Boolean).map((_, i, all) => all.slice(0, i + 1).join('/') + '/')];
+    root.append(h('h3', {}, 'Files'),
+      usage && h('p', { class: 'muted' }, `${usage.files ?? usage.count ?? ''} files · ${fmtSize(usage.bytes || 0)} used${usage.quotaBytes ? ` of ${fmtSize(usage.quotaBytes)}` : ''}`),
+      h('div', { class: 'chips' }, crumbs.map((c) => h('button', { class: c === svc.prefix ? 'on' : '', onclick: () => goTo(c) }, c ? c.split('/').slice(-2, -1)[0] : 'All files')),
+        (r?.folders || []).map((f) => h('button', { onclick: () => goTo(f.endsWith('/') ? f : f + '/') }, '📁 ' + f.replace(svc.prefix, '')))),
+      h('form', { class: 'row', style: 'margin-bottom:14px', onsubmit: (e) => { e.preventDefault(); upload(); } },
+        h('div', { style: 'flex:3 1 260px' }, h('label', {}, `Upload to ${svc.prefix || 'the top folder'}`), pick), up));
+    if (!r) return;
+    root.append(r.data.length ? h('div', { class: 'list' }, r.data.map((f) => h('div', { class: 'item' },
+      h('div', { class: 'info' }, h('b', {}, f.path), h('span', { class: 'muted' }, `${f.type} · ${fmtSize(f.size)} · v${f.version} · ${fmtDate(f.updatedAt)}`)),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn small', onclick: () => run(async () => saveBlob(await request(`/api/v1/files/${encodeURIComponent(f.id)}/content`, { app: true, blob: true }))) }, 'Download'),
+        h('button', { class: 'btn small danger', onclick: () => confirmBox('Delete file?', f.path, 'Delete', async () => {
+          if (!(await run(() => appApi('/files/' + encodeURIComponent(f.id), { method: 'DELETE' }), 'Deleted'))) return false; renderServices(); }) }, 'Delete')))))
+      : h('div', { class: 'empty' }, 'No files here yet. Upload one above.'));
+  },
+
+  async docs(root) {
+    const pick = h('input', { type: 'file', accept: '.pdf,.docx,.txt,.md,.csv,application/pdf' });
+    const what = h('select', {}, h('option', { value: 'parse' }, 'Read the text'), h('option', { value: 'resume' }, 'Extract: CV / resume'),
+      h('option', { value: 'statement' }, 'Extract: bank statement'), h('option', { value: 'receipt' }, 'Extract: receipt / invoice'), h('option', { value: 'fields' }, 'Extract: my own fields'));
+    const fields = h('input', { placeholder: 'e.g. invoice_number, due_date, total', class: 'hidden' });
+    what.addEventListener('change', () => fields.classList.toggle('hidden', what.value !== 'fields'));
+    const res = out();
+    const go = h('button', { class: 'btn primary' }, 'Run');
+    root.append(h('h3', {}, 'Documents'), h('p', { class: 'muted' }, 'PDF, Word (.docx) or text, up to 10 MB. Without AI, extraction uses simple rules.'),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const f = pick.files[0]; if (!f) return toast('Choose a file first', true);
+        const url = what.value === 'parse' ? '/docs/parse' : what.value === 'fields' ? '/docs/extract?fields=' + encodeURIComponent(fields.value) : '/docs/extract?schema=' + what.value;
+        const r = await run(() => appApi(url, { method: 'POST', file: f }));
+        if (r) showOut(res, r);
+      }); } }, h('div', { class: 'row' }, h('div', {}, h('label', {}, 'File'), pick), h('div', {}, h('label', {}, 'What to do'), what)), fields, go), res);
+  },
+
+  async mail(root) {
+    const name = h('input', { value: 'Console test' }), email = h('input', { type: 'email', placeholder: 'you@example.com', required: true });
+    const subject = h('input', { value: 'Test message' }), message = h('textarea', { rows: 3, required: true }, 'Hello! This is a test from the MasterAPI console.');
+    const go = h('button', { class: 'btn primary' }, 'Send test message');
+    const res = out();
+    root.append(h('h3', {}, 'Contact mail'), h('p', { class: 'muted' }, 'Sends a message the same way your contact form would. It is always saved; it is emailed when mail is set up and the app has a contact email (Apps → Details).'),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = await run(() => appApi('/mail/contact', { method: 'POST', body: { name: name.value, email: email.value, subject: subject.value, message: message.value } }));
+        if (r) { showOut(res, r); renderInbox(); }
+      }); } }, h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Name'), name), h('div', {}, h('label', {}, 'Email'), email), h('div', {}, h('label', {}, 'Subject'), subject)), message, go), res);
+    const inbox = h('div', { style: 'margin-top:18px' });
+    root.append(inbox);
+    async function renderInbox() {
+      clear(inbox).append(h('h3', {}, 'Messages received'));
+      try {
+        const r = await appApi('/data/contact_messages?sort=-createdAt&limit=20');
+        inbox.append(r.data.length ? h('div', { class: 'list' }, r.data.map((m) => h('div', { class: 'item' },
+          h('div', { class: 'info' }, h('b', {}, `${m.name} <${m.email}>${m.subject ? ' · ' + m.subject : ''}`), h('span', { class: 'muted' }, `${fmtDate(m.createdAt)} · ${m.emailed ? 'emailed' : 'saved only'}`)),
+          h('pre', {}, m.message)))) : h('div', { class: 'empty' }, 'No messages yet.'));
+      } catch (e) { inbox.append(h('p', { class: 'muted' }, e.message)); }
+    }
+    renderInbox();
+  },
+
+  async web(root) {
+    const url = h('input', { type: 'url', placeholder: 'https://example.com', required: true });
+    const go = h('button', { class: 'btn primary' }, 'Read page');
+    const res = out();
+    root.append(h('h3', {}, 'Web reader'),
+      h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = await run(() => appApi('/web/fetch', { method: 'POST', body: { url: url.value.trim(), maxChars: 4000 } }));
+        if (r) showOut(res, r.error ? r.error : `${r.title || r.url}\n${r.links?.length ? r.links.length + ' links · ' : ''}${r.truncated ? 'first part shown' : ''}\n\n${r.text}`);
+      }); } }, h('div', { style: 'flex:3 1 260px' }, h('label', {}, 'Link'), url), go), res);
+  },
+
+  async agent(root) {
+    const goal = h('textarea', { rows: 3, placeholder: 'e.g. Read https://example.com and write a three-line summary to agent/summary.md', required: true });
+    const steps = h('input', { type: 'number', min: 1, max: 10, value: 6 });
+    const go = h('button', { class: 'btn primary' }, 'Run now');
+    const res = out();
+    const saveName = h('input', { placeholder: 'name to save it as (optional)' });
+    root.append(h('h3', {}, 'Automation agent'), h('p', { class: 'muted' }, 'Reads the web and your files, one step at a time (up to 10 steps, about 85 seconds). It can only write inside the agent/ folder.'),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = await run(() => appApi('/agent/run', { method: 'POST', body: { goal: goal.value, maxSteps: Number(steps.value) } }));
+        if (r) showOut(res, `${r.status}: ${r.answer || r.error || ''}\n\n` + (r.steps || []).map((s) => `${s.step}. ${s.action}${s.ok === false ? ' (failed)' : ''}${s.result ? ' → ' + s.result : s.thought ? ' — ' + s.thought : ''}`).join('\n'));
+      }); } }, goal, h('div', { class: 'row' }, h('div', { style: 'flex:0 1 140px' }, h('label', {}, 'Max steps'), steps), h('div', {}, h('label', {}, 'Save as automation'), saveName),
+        h('button', { class: 'btn', type: 'button', onclick: async () => {
+          if (await run(() => appApi('/automations', { method: 'POST', body: { name: saveName.value.trim(), goal: goal.value, maxSteps: Number(steps.value) } }), 'Saved')) renderServices();
+        } }, 'Save'), go)), res);
+    const list = await run(() => appApi('/automations'));
+    if (list?.data.length) root.append(h('h3', { style: 'margin-top:18px' }, 'Saved automations'), h('div', { class: 'list' }, list.data.map((a) => h('div', { class: 'item' },
+      h('div', { class: 'info' }, h('b', {}, a.name), h('span', { class: 'muted' }, a.goal)),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn small', onclick: (e) => busy(e.target, async () => { const r = await run(() => appApi(`/automations/${a.id}/run`, { method: 'POST', body: {} })); if (r) showOut(res, `${r.status}: ${r.answer || r.error || ''}`); }) }, 'Run'),
+        h('button', { class: 'btn small danger', onclick: async () => { if (await run(() => appApi('/automations/' + a.id, { method: 'DELETE' }), 'Deleted')) renderServices(); } }, 'Delete'))))));
+  },
+};
 
 // ---------- sign in / out ----------
 function signOut() {
