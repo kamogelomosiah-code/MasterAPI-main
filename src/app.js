@@ -55,6 +55,8 @@ function createApp() {
     }
   });
   app.get('/api', (req, res) => res.json(require('./docs')));
+  // Lists for the docs page (no key needed): the services and the utilities.
+  app.get('/api/catalog', (req, res) => res.json({ services: require('./lib/catalog').list(), utils: require('./routes/utils').catalog() }));
   app.get('/api/docs', (req, res) => res.json(require('./docs')));
 
   // Console accounts (sign up / sign in), and the console's API (apps and keys: own apps for accounts, all for the master key)
@@ -79,6 +81,8 @@ function createApp() {
   v1.use('/', require('./routes/tools'));
   v1.use('/', require('./routes/utilities'));
   v1.use('/', require('./routes/links').router);
+  v1.use('/', require('./routes/utils'));
+  v1.use('/', require('./routes/fn'));
   app.use('/api/v1', v1);
   // Old paths keep working for existing clients.
   app.use('/api/data', requireApp, requireService('data'), require('./routes/data'));
@@ -120,6 +124,9 @@ function createApp() {
       : [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }];
     res.type('application/manifest+json').send(JSON.stringify({ name: b.name + ' Console', short_name: b.name, start_url: '/', display: 'standalone', background_color: '#0f1115', theme_color: '#f59e0b', icons }));
   });
+
+  // Easy-to-read guide: connect an app, save and read any kind of data, every service with examples.
+  app.get('/docs', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'docs.html')));
 
   // Step-by-step setup: MongoDB → Render → Hugging Face → connect your first app.
   app.get('/setup', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'setup.html')));

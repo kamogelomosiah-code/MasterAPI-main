@@ -6,7 +6,7 @@ const { setupEnv, client } = require('./helpers');
 
 let server, base, dir;
 const call = client(() => base);
-const ALL = ['data', 'accounts', 'settings', 'files', 'docs', 'ai', 'mail', 'web', 'weather', 'currency', 'geo', 'links', 'crypto', 'ids', 'otp', 'agent'];
+const ALL = ['data', 'accounts', 'settings', 'files', 'docs', 'ai', 'mail', 'web', 'weather', 'currency', 'geo', 'links', 'utils', 'functions', 'crypto', 'ids', 'otp', 'agent'];
 
 before(async () => {
   dir = setupEnv({ HF_TOKEN: '', RESEND_API_KEY: '' });

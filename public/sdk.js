@@ -268,6 +268,10 @@
         list: function () { return request('GET', '/links').then(function (r) { return r.data; }); },
         remove: function (slug) { return request('DELETE', '/links/' + enc(slug)); },
       },
+      /** utils('text/slug', { text: 'Hello World' }) → { slug: 'hello-world' }. utils() lists them all. */
+      utils: function (name, input) { return name ? request('POST', '/utils/' + String(name).replace(/^\/+/, ''), input || {}) : request('GET', '/utils').then(function (r) { return r.data; }); },
+      /** fn('place-order', { item: 'Pen' }) → what the server owner's custom function returns */
+      fn: function (name, input) { return request('POST', '/fn/' + enc(name), input || {}).then(function (r) { return r.data; }); },
       mail: {
         /** contact({ name, email, subject?, message }) → { saved, emailed } */
         contact: function (b) { return request('POST', '/mail/contact', b); },
