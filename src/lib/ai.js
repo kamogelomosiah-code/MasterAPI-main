@@ -10,6 +10,38 @@ const MAX_TOTAL = 30000;
 
 const enabled = () => Boolean(config.hfToken);
 
+/**
+ * Message content is text, or (for models that can see images) the OpenAI / Hugging Face list form:
+ * [{ type: 'text', text }, { type: 'image_url', image_url: { url: 'https://…' | 'data:image/png;base64,…' } }]
+ */
+function checkContent(c) {
+  if (typeof c === 'string') return c;
+  if (!Array.isArray(c) || !c.length || c.length > 10) throw bad('content must be text, or a list of up to 10 parts ({type:"text"} or {type:"image_url"})');
+  return c.map((p) => {
+    if (p?.type === 'text' && typeof p.text === 'string') return { type: 'text', text: p.text };
+    if (p?.type === 'image_url') {
+      const url = typeof p.image_url === 'string' ? p.image_url : p.image_url?.url;
+      if (typeof url !== 'string' || !(/^https?:\/\//i.test(url) || /^data:image\/(png|jpeg|webp|gif);base64,/i.test(url))) throw bad('image_url.url must be an http(s) link or a data:image/… URL');
+      if (url.length > 7_000_000) throw bad('The image is too large (about 5 MB at most)');
+      return { type: 'image_url', image_url: { url } };
+    }
+    throw bad('Each content part needs type "text" (with text) or "image_url" (with image_url.url)');
+  });
+}
+const textOf = (c) => (typeof c === 'string' ? c : c.filter((p) => p.type === 'text').map((p) => p.text).join('\n'));
+
+/** The reason Hugging Face gave for a failed call, short enough to show. */
+async function hfReason(r) {
+  const body = await r.text().catch(() => '');
+  let msg = '';
+  try { const j = JSON.parse(body); msg = typeof j.error === 'string' ? j.error : j.error?.message || j.message || ''; } catch { msg = body; }
+  msg = String(msg).replace(/\s+/g, ' ').trim().slice(0, 220);
+  return `HTTP ${r.status}${msg ? ': ' + msg : ''}`;
+}
+/** One readable line per model that was tried. */
+const summary = (attempts) => attempts.map((a) => `${a.model} → ${a.error}`).join('; ');
+const allFailed = (attempts) => new ApiError(502, `No AI model could answer. ${summary(attempts) || 'No models are set.'}`, { attempts });
+
 /** Builds the message list from { messages } or { prompt }, plus optional { system } and { history }. */
 function buildMessages(body) {
   const { messages, prompt, system, history } = body || {};
@@ -24,17 +56,18 @@ function buildMessages(body) {
   else if (typeof prompt === 'string' && prompt.trim()) turns.push({ role: 'user', content: prompt });
   if (!turns.length) throw bad('Send { prompt } or { messages: [{ role, content }] }');
   for (const m of turns) {
-    if (!m || !ROLES.has(m.role) || typeof m.content !== 'string') throw bad('Each message needs a role (system, user, assistant) and text content');
-    if (!m.content.trim()) continue; // empty turns are dropped, not an error
-    out.push({ role: m.role, content: m.content });
+    if (!m || !ROLES.has(m.role)) throw bad('Each message needs a role (system, user, assistant) and content');
+    const content = checkContent(m.content);
+    if (!textOf(content).trim() && typeof content === 'string') continue; // empty turns are dropped, not an error
+    out.push({ role: m.role, content });
   }
   // Keep the most recent turns if a long history was sent.
   const system0 = out[0]?.role === 'system' ? [out.shift()] : [];
   const recent = out.slice(-MAX_MESSAGES);
   if (!recent.length || recent[recent.length - 1].role !== 'user') throw bad('The last message must be from the user');
   const all = [...system0, ...recent];
-  if (all.some((m) => m.content.length > MAX_CONTENT)) throw bad(`A message is too long (max ${MAX_CONTENT} characters)`);
-  if (all.reduce((n, m) => n + m.content.length, 0) > MAX_TOTAL) throw bad('The conversation is too long');
+  if (all.some((m) => textOf(m.content).length > MAX_CONTENT)) throw bad(`A message is too long (max ${MAX_CONTENT} characters)`);
+  if (all.reduce((n, m) => n + textOf(m.content).length, 0) > MAX_TOTAL) throw bad('The conversation is too long');
   return all;
 }
 
@@ -95,21 +128,22 @@ async function chat({ messages, models, maxTokens, temperature }) {
         throw tokenRefused(r.status, [...attempts, { model, error: `HTTP ${r.status}` }]);
       }
       if (!r.ok) {
-        attempts.push({ model, error: `HTTP ${r.status}` });
+        attempts.push({ model, error: await hfReason(r) });
         continue;
       }
       const j = await r.json().catch(() => null);
-      const text = j?.choices?.[0]?.message?.content;
-      if (typeof text === 'string' && text.trim()) {
-        return { reply: text.trim(), model, usage: j.usage, ms: Date.now() - started, tried: attempts.length + 1 };
+      const msg = j?.choices?.[0]?.message;
+      const text = typeof msg?.content === 'string' ? msg.content : Array.isArray(msg?.content) ? textOf(msg.content) : '';
+      if (text.trim()) {
+        return { reply: text.trim(), model, usage: j.usage, ms: Date.now() - started, tried: attempts.length + 1, ...(attempts.length ? { skipped: attempts } : {}) };
       }
-      attempts.push({ model, error: 'empty reply' });
+      attempts.push({ model, error: msg?.reasoning_content || msg?.reasoning ? 'only "thinking" came back, no answer (raise maxTokens)' : 'empty reply' });
     } catch (e) {
       if (e instanceof ApiError) throw e;
-      attempts.push({ model, error: e.name === 'TimeoutError' ? 'timed out' : 'unreachable' });
+      attempts.push({ model, error: e.name === 'TimeoutError' ? `timed out after ${Math.round(Math.min(config.hfTimeoutMs, left) / 1000)} s` : `could not reach ${new URL(config.hfUrl).host}` });
     }
   }
-  throw new ApiError(502, 'No AI model could answer right now. Please try again.', { attempts });
+  throw allFailed(attempts);
 }
 
 /** Explains a refused token (the same token is refused for every model, so callers stop at once). */
@@ -145,7 +179,7 @@ async function chatStream({ messages, models: list, maxTokens, temperature, onDe
         signal: ctrl.signal,
       });
       if (r.status === 401 || r.status === 403) throw tokenRefused(r.status, [...attempts, { model, error: `HTTP ${r.status}` }]);
-      if (!r.ok) { attempts.push({ model, error: `HTTP ${r.status}` }); continue; }
+      if (!r.ok) { attempts.push({ model, error: await hfReason(r) }); continue; }
       if (!/event-stream/i.test(r.headers.get('content-type') || '')) {
         // A provider that ignores stream: true sends the whole reply at once.
         clearTimeout(firstByte);
@@ -177,13 +211,16 @@ async function chatStream({ messages, models: list, maxTokens, temperature, onDe
     } catch (e) {
       if (e instanceof ApiError) throw e;
       if (text) return { reply: text, model, ms: Date.now() - started, cut: true };   // stopped part-way: keep what arrived
-      attempts.push({ model, error: e.name === 'AbortError' || e.name === 'TimeoutError' ? 'timed out' : 'unreachable' });
+      attempts.push({ model, error: e.name === 'AbortError' || e.name === 'TimeoutError' ? 'timed out' : `could not reach ${new URL(config.hfUrl).host}` });
     } finally {
       clearTimeout(firstByte); clearTimeout(total);
       signal?.removeEventListener('abort', stop);
     }
   }
-  throw new ApiError(502, 'No AI model could answer right now. Please try again.', { attempts });
+  throw allFailed(attempts);
 }
 
-module.exports = { enabled, buildMessages, pickModels, chat, chatStream, models, loadSettings, saveModels };
+/** Where the model list comes from: the console's saved list, or the server's HF_MODEL / HF_MODELS / defaults. */
+const modelSource = () => (saved && saved.length ? 'console' : 'server');
+
+module.exports = { enabled, buildMessages, pickModels, chat, chatStream, models, modelSource, loadSettings, saveModels };

@@ -11,10 +11,23 @@ router.use(requireAdmin);
 router.post('/ai/test', ah(async (req, res) => {
   const ai = require('../lib/ai');
   if (!ai.enabled()) return res.json({ ok: false, error: 'HF_TOKEN is not set on this server.', hint: 'Render → your service → Environment → add HF_TOKEN → Save, rebuild and deploy.' });
+  // { all: true }: try every model on its own, at the same time, and report each one.
+  if ((req.body || {}).all) {
+    const results = await Promise.all(ai.models().map(async (model) => {
+      const t = Date.now();
+      try {
+        const r = await ai.chat({ messages: [{ role: 'user', content: 'Reply with one short friendly sentence saying you are ready.' }], models: [model], maxTokens: 60, temperature: 0.3 });
+        return { model, ok: true, reply: r.reply, ms: Date.now() - t };
+      } catch (e) {
+        return { model, ok: false, error: e.details?.attempts?.[0]?.error || e.message, ms: Date.now() - t };
+      }
+    }));
+    return res.json({ ok: results.some((r) => r.ok), results });
+  }
   const t0 = Date.now();
   try {
-    const r = await ai.chat({ messages: [{ role: 'user', content: 'Reply with one short friendly sentence saying you are ready.' }], models: ai.models(), maxTokens: 40, temperature: 0.3 });
-    res.json({ ok: true, model: r.model, reply: r.reply, ms: Date.now() - t0 });
+    const r = await ai.chat({ messages: [{ role: 'user', content: 'Reply with one short friendly sentence saying you are ready.' }], models: ai.models(), maxTokens: 60, temperature: 0.3 });
+    res.json({ ok: true, model: r.model, reply: r.reply, ms: Date.now() - t0, ...(r.skipped ? { skipped: r.skipped } : {}) });
   } catch (e) {
     res.json({ ok: false, error: e.message, attempts: e.details?.attempts, hint: e.details?.hfStatus ? 'Fix the token on huggingface.co, update HF_TOKEN in Render, then redeploy.' : 'Hugging Face may be busy. Try again in a minute.' });
   }
@@ -27,7 +40,7 @@ router.get('/services', (req, res) => res.json({ data: require('../lib/catalog')
 router.get('/ai/models', ah(async (req, res) => {
   const ai = require('../lib/ai');
   await ai.loadSettings();
-  res.json({ models: ai.models(), serverDefaults: require('../config').hfModels, configured: ai.enabled() });
+  res.json({ models: ai.models(), source: ai.modelSource(), serverDefaults: require('../config').hfModels, configured: ai.enabled() });
 }));
 router.put('/ai/models', ah(async (req, res) => {
   const ai = require('../lib/ai');

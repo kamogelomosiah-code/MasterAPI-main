@@ -678,9 +678,11 @@ const PANELS = {
     root.append(h('h3', {}, 'AI chat & writing'),
       st && !st.configured && h('p', { class: 'muted', style: 'color:#fca5a5' }, 'AI is off: add HF_TOKEN on the server (Render → Environment), then redeploy.'),
       h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
-        if (task.value === 'chat') return run(streamChat);
-        const r = await run(() => appApi('/ai/write', { method: 'POST', body: { task: task.value, text: text.value, model: model.value, instructions: system.value.trim() || undefined } }));
-        if (r) showOut(res, (r.text ?? '') + (r.model ? `\n\n— ${r.model}` : ''));
+        try {
+          if (task.value === 'chat') return await streamChat();
+          const r = await appApi('/ai/write', { method: 'POST', body: { task: task.value, text: text.value, model: model.value, instructions: system.value.trim() || undefined } });
+          showOut(res, (r.text ?? '') + (r.model ? `\n\n— ${r.model}` : ''));
+        } catch (e) { showOut(res, '✗ ' + e.message.replace(/; /g, '\n  ')); toast('The AI did not answer. The reason is shown below.', true); }
       }); } },
       h('div', { class: 'row' }, h('div', { style: 'flex:0 1 170px' }, h('label', {}, 'What to do'), task), h('div', { style: 'flex:2 1 240px' }, h('label', {}, 'Model'), model)),
       h('div', {}, h('label', {}, 'System prompt / instructions'), system),
@@ -690,6 +692,16 @@ const PANELS = {
     const cur = await run(() => admin('/ai/models'));
     if (!cur) return;
     list.value = cur.models.join('\n');
+    const testOut = out();
+    root.append(h('div', { class: 'row', style: 'margin-top:18px;align-items:center' },
+      h('button', { class: 'btn', type: 'button', onclick: (e) => busy(e.target, async () => {
+        showOut(testOut, 'Asking every model at once… this can take up to a minute.');
+        const r = await run(() => admin('/ai/test', { method: 'POST', body: { all: true } }));
+        if (!r) return;
+        showOut(testOut, r.results ? r.results.map((x) => `${x.ok ? '✓' : '✗'} ${x.model}  (${(x.ms / 1000).toFixed(1)} s)\n    ${x.ok ? x.reply : x.error}`).join('\n') : '✗ ' + r.error + (r.hint ? '\n' + r.hint : ''));
+      }) }, 'Test every model'),
+      h('p', { class: 'muted', style: 'flex:3 1 260px;margin:0' }, `Using ${cur.source === 'console' ? 'the list saved here in the console' : 'the server’s HF_MODEL / HF_MODELS and the built-in defaults'}. Default: ${cur.models[0] || 'none'}.`)),
+      testOut);
     root.append(h('details', { style: 'margin-top:18px' }, h('summary', { style: 'cursor:pointer' }, h('b', {}, 'Models (for all apps)')),
       h('div', { class: 'stack', style: 'margin-top:10px' },
         h('p', { class: 'muted' }, 'One Hugging Face model id per line, e.g. deepseek-ai/DeepSeek-V4-Flash. The first is the default; if it fails or is busy the next is tried. Find models at huggingface.co/models?inference_provider=all. Add :provider to pick a provider, e.g. deepseek-ai/DeepSeek-V4-Flash:novita.'),
@@ -697,6 +709,7 @@ const PANELS = {
         h('div', { class: 'actions' },
           h('button', { class: 'btn small primary', type: 'button', onclick: async () => { if (await run(() => admin('/ai/models', { method: 'PUT', body: { models: list.value.split('\n') } }), 'Models saved')) renderServices(); } }, 'Save models'),
           h('button', { class: 'btn small', type: 'button', onclick: () => { const ls = list.value.split('\n').map((s) => s.trim()).filter(Boolean); const d = 'deepseek-ai/DeepSeek-V4-Flash'; list.value = [d, ...ls.filter((m) => m !== d)].join('\n'); } }, 'Make DeepSeek-V4-Flash the default'),
+          h('button', { class: 'btn small', type: 'button', onclick: () => { const ls = list.value.split('\n').map((s) => s.trim()).filter(Boolean); const d = 'Qwen/Qwen4-35B-A3B:cheapest'; list.value = [d, ...ls.filter((m) => m !== d)].join('\n'); } }, 'Make Qwen4-35B-A3B the default'),
           h('button', { class: 'btn small', type: 'button', onclick: async () => { if (await run(() => admin('/ai/models', { method: 'PUT', body: { models: [] } }), 'Back to the server defaults')) renderServices(); } }, 'Reset to server defaults')))));
   },
 

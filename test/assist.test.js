@@ -29,9 +29,9 @@ before(async () => {
 after(async () => { server.close(); hf.server.close(); await require('../src/lib/store').getStore().close(); fs.rmSync(dir, { recursive: true, force: true }); });
 const download = async (id) => Buffer.from(await (await fetch(`${base}/api/v1/files/${id}/content`, { headers: { 'x-api-key': key } })).arrayBuffer());
 
-test('the default models are small open models, in order', async () => {
+test('the default models: Qwen4-35B-A3B (cheapest provider) first, then small open models', async () => {
   const cfg = require('../src/config');
-  assert.deepEqual(cfg.hfModels.slice(0, 3), ['Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct']);
+  assert.deepEqual(cfg.hfModels.slice(0, 4), ['Qwen/Qwen4-35B-A3B:cheapest', 'Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct']);
   const t = (await call('GET', '/api/v1/ai/tasks', { key })).body;
   assert.ok(t.write.includes('cv-tailor') && t.write.includes('summarize'));
 });
@@ -40,7 +40,7 @@ test('write: the task rule and the text reach the model; the reply comes back', 
   script = (sys, user) => 'SUMMARY OF: ' + user.slice(user.indexOf('"""') + 4, user.indexOf('"""') + 34);
   const r = await call('POST', '/api/v1/ai/write', { key, body: { task: 'summarize', text: 'Quarterly revenue grew 12% to R4m.' } });
   assert.equal(r.status, 200); assert.match(r.body.text, /^SUMMARY OF: Quarterly revenue/); assert.equal(r.body.task, 'summarize');
-  assert.match(calls.at(-1).sys, /Summarise the text/); assert.equal(calls.at(-1).model, 'Qwen/Qwen3-4B-Instruct-2507');
+  assert.match(calls.at(-1).sys, /Summarise the text/); assert.equal(calls.at(-1).model, 'Qwen/Qwen4-35B-A3B:cheapest');
 });
 
 test('write: input is checked before the AI is used', async () => {
