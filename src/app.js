@@ -3,7 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const config = require('./config');
-const { requireApp } = require('./lib/middleware');
+const { requireApp, requireService } = require('./lib/middleware');
 const { ApiError } = require('./lib/errors');
 const { getStore } = require('./lib/store');
 const apps = require('./lib/apps');
@@ -30,7 +30,7 @@ function createApp() {
       version: config.version,
       storage: getStore().kind,
       persistent: getStore().kind === 'mongodb',
-      services: { ai: { configured: ai.enabled(), models: ai.enabled() ? config.hfModels : [] }, mail: { configured: mail.enabled() }, docs: { pdf: true, docx: true, extract: Object.keys(require('./lib/schemas').SCHEMAS) }, files: { maxMB: config.fileMaxBytes / 1048576, quotaMB: config.fileQuotaBytes / 1048576 }, agent: { enabled: ai.enabled() } },
+      services: { ai: { configured: ai.enabled(), models: ai.enabled() ? ai.models() : [] }, mail: { configured: mail.enabled() }, docs: { pdf: true, docx: true, extract: Object.keys(require('./lib/schemas').SCHEMAS) }, files: { maxMB: config.fileMaxBytes / 1048576, quotaMB: config.fileQuotaBytes / 1048576 }, agent: { enabled: ai.enabled() } },
       // What is configured (yes/no only, never the values): the setup guide reads this.
       setup: {
         masterKey: Boolean(config.masterKey),
@@ -61,7 +61,7 @@ function createApp() {
 
   // App (API key) routes — versioned under /api/v1
   const v1 = express.Router();
-  v1.use(requireApp);
+  v1.use(requireApp, requireService());
   v1.get('/me', (req, res) => res.json({ data: apps.view(req.client) }));
   v1.use('/data', require('./routes/data'));
   v1.use('/auth', require('./routes/users'));
@@ -72,9 +72,10 @@ function createApp() {
   v1.use('/', require('./routes/files'));
   v1.use('/', require('./routes/assist'));
   v1.use('/', require('./routes/agent'));
+  v1.use('/', require('./routes/tools'));
   app.use('/api/v1', v1);
   // Old paths keep working for existing clients.
-  app.use('/api/data', requireApp, require('./routes/data'));
+  app.use('/api/data', requireApp, requireService('data'), require('./routes/data'));
 
   // The client library as an ES module: import MasterAPI from 'https://YOUR-API/sdk.mjs'
   app.get('/sdk.mjs', (req, res) => {
@@ -83,6 +84,28 @@ function createApp() {
     res.send(`${src}\nconst MasterAPI = globalThis.MasterAPI;\nexport default MasterAPI;\nexport const connect = MasterAPI.connect;\n`);
   });
   app.get('/sdk.js', (req, res, next) => { res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' }); next(); });
+  // The console's icon and install manifest (change them in the console: sidebar → Name & icon).
+  app.get('/icon', async (req, res, next) => {
+    try {
+      const b = await require('./lib/branding').get();
+      res.set('Cache-Control', 'public, max-age=300');
+      if (!b.icon) return res.sendFile(path.join(__dirname, '..', 'public', 'icon.svg'));
+      const [, type, data] = /^data:([^;]+);base64,(.*)$/.exec(b.icon);
+      res.type(type).send(Buffer.from(data, 'base64'));
+    } catch (e) { next(e); }
+  });
+  app.get('/api/branding', async (req, res) => {
+    const b = await require('./lib/branding').get().catch(() => ({ name: 'MasterAPI' }));
+    res.json({ name: b.name, icon: '/icon' + (b.updatedAt ? '?v=' + Date.parse(b.updatedAt) : '') });
+  });
+  app.get('/manifest.webmanifest', async (req, res) => {
+    const b = await require('./lib/branding').get().catch(() => ({ name: 'MasterAPI' }));
+    const v = b.updatedAt ? '?v=' + Date.parse(b.updatedAt) : '';
+    const icons = b.icon ? [{ src: '/icon' + v, sizes: 'any', type: /^data:([^;]+)/.exec(b.icon)[1] }]
+      : [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }];
+    res.type('application/manifest+json').send(JSON.stringify({ name: b.name + ' Console', short_name: b.name, start_url: '/', display: 'standalone', background_color: '#0f1115', theme_color: '#f59e0b', icons }));
+  });
+
   // Step-by-step setup: MongoDB → Render → Hugging Face → connect your first app.
   app.get('/setup', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'setup.html')));
 

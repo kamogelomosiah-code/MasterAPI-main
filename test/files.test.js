@@ -193,7 +193,7 @@ test('delete a file, and a folder', async () => {
   assert.equal((await call('DELETE', `/api/v1/files/${enc('nope.txt')}`, { key })).status, 404);
 });
 
-test('files are stored on disk when there is no database, and removed with the record', async () => {
+test('files are stored on disk when there is no database, and removed with the record', { skip: !!process.env.TEST_MONGODB_URI }, async () => {
   const r = await up('disk/check.txt', Buffer.from('on disk'), { type: 'text/plain' });
   const blobDir = require('path').join(require('path').dirname(process.env.DATA_FILE), 'blobs');
   const found = (d) => fs.readdirSync(d, { recursive: true }).some((f) => String(f).endsWith(r.body.data.id));

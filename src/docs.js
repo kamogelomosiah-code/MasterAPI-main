@@ -1,7 +1,7 @@
 // Machine-readable endpoint list served at GET /api/docs.
 module.exports = {
   name: 'MasterAPI',
-  version: '3.0.0',
+  version: require('../package.json').version,
   description: 'One backend for all your apps: data CRUD, user accounts, key-value storage, counters, webhooks, AI chat and a contact-mail service.',
   auth: {
     apps: 'Send your app key in the X-API-Key header on every /api/v1 request.',
@@ -11,8 +11,9 @@ module.exports = {
   endpoints: {
     public: ['GET /api/health', 'GET /api/docs'],
     admin: [
-      'GET /api/admin/apps', 'POST /api/admin/apps {name, description?, rateLimitPerMinute?, allowedOrigins?, webhookUrl?}',
-      'GET /api/admin/apps/:id', 'PATCH /api/admin/apps/:id', 'POST /api/admin/apps/:id/rotate-key', 'DELETE /api/admin/apps/:id?purge=true',
+      'GET /api/admin/services — the services an app can use, and whether this server is set up for each',
+      'GET /api/admin/apps', 'POST /api/admin/apps {name, description?, rateLimitPerMinute?, allowedOrigins?, webhookUrl?, contactEmail?, services?: ["data","accounts","settings","files","docs","ai","mail","web","agent"]}',
+      'GET /api/admin/apps/:id', 'PATCH /api/admin/apps/:id {…same fields; services turns services on or off for the app (403 when an app calls a service that is off)}', 'POST /api/admin/apps/:id/rotate-key', 'DELETE /api/admin/apps/:id?purge=true',
     ],
     app: ['GET /api/v1/me'],
     data: [
@@ -67,6 +68,10 @@ module.exports = {
       'POST /api/v1/agent/run {goal, maxSteps?, allowWrites?, allowHosts?, saveTo?} → {status, answer, steps[]} — an agent that browses, reads/writes files and reports; read-only on the web unless allowWrites + allowHosts',
       '/api/v1/automations — save goals (name, goal, maxSteps, allowWrites, allowHosts): GET, POST, GET/PUT/DELETE /:id, POST /:id/run {input?}',
     ],
+    crypto: ['POST /api/v1/crypto/encrypt {text | json} → {ciphertext}', 'POST /api/v1/crypto/decrypt {ciphertext}', 'POST /api/v1/crypto/hash {text, algorithm?, encoding?}', 'POST /api/v1/crypto/hmac {text, secret, algorithm?}', 'POST /api/v1/crypto/password/hash {password}', 'POST /api/v1/crypto/password/verify {password, hash} → {valid}', 'GET /api/v1/crypto/random?bytes=32&encoding=hex'],
+    ids: ['GET /api/v1/ids/uuid?count', 'GET /api/v1/ids/short?length&count', 'POST /api/v1/ids/sequence/:name {prefix?, pad?} → {id: "INV-0001"}', 'GET /api/v1/qr?text&format=svg|png&size (image)', 'POST /api/v1/qr {text, format?, size?} → {dataUrl}'],
+    otp: ['POST /api/v1/otp/send {to, purpose?, deliver?: "email"|"none", minutes?}', 'POST /api/v1/otp/verify {to, code, purpose?} → {valid}'],
+    aiStreaming: 'POST /api/v1/ai/chat {…, stream: true} → Server-Sent Events: data: {"delta"} … data: {"done", "reply", "model"}. Admin: GET/PUT /api/admin/ai/models {models: [...]} sets the model order (first is the default).',
     mail: ['POST /api/v1/mail/contact {name, email, subject?, message} — saves the message (collection contact_messages) and emails the app\'s contact address'],
   },
   webhooks: 'Set webhookUrl on an app to receive POSTs on document.created / updated / deleted. Verify X-MasterAPI-Signature = HMAC-SHA256(body, webhookSecret).',

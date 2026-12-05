@@ -21,7 +21,7 @@ before(async () => {
   const MasterAPI = require('../public/sdk.js');
   api = MasterAPI.connect({ url: base + '/api/v1', key }); // a pasted /api/v1 address works too
 });
-after(() => { server.close(); hf.server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+after(async () => { server.close(); hf.server.close(); await require('../src/lib/store').getStore().close(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 test('sdk: connect checks its inputs', () => {
   const MasterAPI = require('../public/sdk.js');
@@ -99,7 +99,7 @@ test('health reports what is set up, never the values', async () => {
   const h = (await call('GET', '/api/health')).body;
   assert.equal(h.setup.hfToken, true);
   assert.equal(h.setup.masterKey, true);
-  assert.equal(h.setup.mongoUri, false);
+  assert.equal(h.setup.mongoUri, Boolean(process.env.TEST_MONGODB_URI));
   assert.ok(!JSON.stringify(h).includes('hf-good') && !JSON.stringify(h).includes(process.env.MASTER_KEY));
 });
 

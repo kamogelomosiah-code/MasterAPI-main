@@ -6,7 +6,7 @@ const { ah, unauthorized, forbidden, ApiError } = require('./errors');
 
 /** Admin routes: Authorization: Bearer <MASTER_KEY> (or X-Master-Key). */
 const requireAdmin = (req, res, next) => {
-  if (!config.masterKey) return next(new ApiError(503, 'Admin is disabled. Set MASTER_KEY in the environment.'));
+  if (!config.masterKey) return next(new ApiError(503, 'Admin is disabled: MASTER_KEY is not set on the server (it needs 16+ characters). On Render: your service → Environment → add MASTER_KEY → Save, wait for the redeploy, then sign in with it.'));
   const given = req.get('x-master-key') || (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!given || !safeEqual(given, config.masterKey)) return next(unauthorized('Invalid master key'));
   next();
@@ -68,7 +68,16 @@ const optionalUser = (req, res, next) => {
   }
   next();
 };
+/** Stops calls to a service the app has turned off (Apps → Details in the console). Pass an id to check that service whatever the path. */
+const requireService = (fixedId) => (req, res, next) => {
+  const { SERVICES, serviceFor, enabledFor } = require('./catalog');
+  const s = fixedId ? SERVICES.find((x) => x.id === fixedId) : serviceFor(req.path);
+  if (s && !enabledFor(req.client).includes(s.id)) {
+    return next(new ApiError(403, `The ${s.name} service is turned off for this app. Turn it on in the console (Apps → Details → Services).`, { service: s.id }));
+  }
+  next();
+};
 const requireUser = (req, res, next) =>
   optionalUser(req, res, (err) => (err ? next(err) : req.user ? next() : next(unauthorized('Log in first (send Authorization: Bearer <token>)'))));
 
-module.exports = { requireAdmin, requireApp, optionalUser, requireUser };
+module.exports = { requireAdmin, requireApp, requireService, optionalUser, requireUser };

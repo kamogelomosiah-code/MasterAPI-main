@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MasterAPI Console</title>
-<link rel="icon" href="api.svg">
+<link rel="icon" id="favicon" href="/icon">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#f59e0b">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
@@ -59,6 +62,24 @@
   .chips button { background:var(--panel); border:1px solid var(--line); border-radius:99px; padding:5px 14px; cursor:pointer }
   .chips button.on { border-color:var(--accent); color:var(--accent) }
   .empty { text-align:center; color:var(--muted); padding:36px 12px; border:1px dashed var(--line); border-radius:14px }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px; margin-bottom:18px }
+  .svc { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:8px }
+  .svc.open { border-color:var(--accent) }
+  .svc .head { display:flex; justify-content:space-between; gap:8px; align-items:center }
+  .svc p { margin:0; flex:1 }
+  .checks { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:6px }
+  .checks label { display:flex; align-items:center; gap:6px; margin:0; color:var(--text); font-size:.85rem; cursor:pointer }
+  .checks input { width:auto; accent-color:var(--accent) }
+  .stack > * + * { margin-top:10px }
+  .av { display:inline-grid; place-items:center; border-radius:12px; object-fit:cover; flex:none; font-weight:600; line-height:1; overflow:hidden }
+  .iconrow { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
+  dialog.wide { width:min(780px, calc(100vw - 32px)) }
+  .steps { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px }
+  .step { display:flex; gap:12px; align-items:flex-start }
+  .step p { margin:2px 0 0 }
+  .num { flex:none; width:26px; height:26px; border-radius:50%; background:var(--accent); color:var(--accent-ink); display:grid; place-items:center; font-weight:600; font-size:.85rem }
+  dialog .step + .step { margin-top:18px }
+  .brand { display:flex; align-items:center; gap:10px } .brand img { width:28px; height:28px; border-radius:8px }
   .pager { display:flex; gap:10px; align-items:center; justify-content:center; margin-top:14px }
 
   /* Login + dialog + toast */
@@ -84,7 +105,8 @@
 <!-- Sign in -->
 <div id="login" class="login hidden">
   <form class="card" id="loginForm">
-    <h1>Master<span>API</span></h1>
+    <h1 class="iconrow"><img class="brandIcon" src="/icon" alt="" width="40" height="40" style="border-radius:10px"><span class="brandName">Master<span>API</span></span></h1>
+    <div id="loginWarn"></div>
     <p class="muted" style="margin:0 0 18px">Enter your admin key (the <code>MASTER_KEY</code> set on the server).</p>
     <label for="mk">Master key</label>
     <input id="mk" type="password" autocomplete="current-password" required>
@@ -98,14 +120,16 @@
 <!-- Console -->
 <div id="app" class="app hidden">
   <nav>
-    <div class="brand">Master<span>API</span></div>
+    <div class="brand"><img class="brandIcon" src="/icon" alt=""><span class="brandName">Master<span>API</span></span></div>
     <button data-tab="apps" class="on">Apps</button>
     <button data-tab="data">Data</button>
     <button data-tab="users">Users</button>
     <button data-tab="settings">Settings &amp; counters</button>
+    <button data-tab="services">Services</button>
     <div class="sp"></div>
     <div class="status"><span class="dot" id="dot"></span><span id="st">Checking…</span></div>
     <button id="setupLink" onclick="location.href='/setup'">Setup guide &amp; connect an app</button>
+    <button id="branding">Name &amp; icon</button>
     <button id="docs">API reference ↗</button>
     <button id="logout">Sign out</button>
   </nav>
@@ -114,6 +138,7 @@
     <section id="tab-data" class="hidden"></section>
     <section id="tab-users" class="hidden"></section>
     <section id="tab-settings" class="hidden"></section>
+    <section id="tab-services" class="hidden"></section>
   </main>
 </div>
 
@@ -148,11 +173,21 @@ const fmtDate = (s) => (s ? new Date(s).toLocaleString() : '');
 const state = { key: '', apps: [], appId: '', collection: '', tab: 'apps' };
 try { state.key = sessionStorage.getItem('mk') || ''; state.appId = sessionStorage.getItem('app') || ''; } catch {}
 
-async function request(path, { method = 'GET', body, app } = {}) {
+// body: JSON to send. file: a File/Blob sent as the raw body (uploads). blob: true returns { blob, name } (downloads).
+async function request(path, { method = 'GET', body, app, file, blob } = {}) {
   const headers = { 'X-Master-Key': state.key };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let payload;
+  if (file) { headers['Content-Type'] = !file.type || /json/i.test(file.type) ? 'application/octet-stream' : file.type; if (file.name) headers['X-Filename'] = encodeURIComponent(file.name); payload = file; }
+  else if (body !== undefined) { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
   if (app) headers['X-App-Id'] = state.appId;
-  const r = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let r;
+  try { r = await fetch(path, { method, headers, body: payload }); }
+  catch { throw new Error('Could not reach the API. Check your connection (a sleeping free server can take 30 seconds to wake up).'); }
+  if (blob && r.ok) {
+    const cd = r.headers.get('content-disposition') || '';
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+    return { blob: await r.blob(), name: m ? decodeURIComponent(m[1]) : 'download' };
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     if (r.status === 401 && path.startsWith('/api/admin')) signOut();
@@ -170,24 +205,14 @@ async function run(fn, ok) {
 }
 
 // ---------- dialogs ----------
-function dialog(title, content, buttons) {
+function dialog(title, content, buttons, wide) {
   const d = $('#dlg');
+  d.classList.toggle('wide', Boolean(wide));
   clear(d).append(h('h3', {}, title), content, h('div', { class: 'row' }, buttons.map((b) =>
     h('button', { class: 'btn ' + (b.cls || ''), type: 'button', onclick: async () => { if ((await b.run?.()) !== false) d.close(); } }, b.label))));
   d.showModal();
 }
 const confirmBox = (title, text, label, run) => dialog(title, h('p', { class: 'muted' }, text), [{ label: 'Cancel' }, { label, cls: 'danger', run }]);
-const showSecret = (title, note, secret, appName) => {
-  // The two settings the app that uses this key needs. Copy-paste into its environment variables.
-  const env = `MASTERAPI_URL=${location.origin}\nMASTERAPI_KEY=${secret}`;
-  dialog(title, h('div', {}, h('p', { class: 'muted' }, note), h('div', { class: 'secret' }, secret),
-    h('p', { class: 'muted', style: 'margin-top:14px' }, `To connect ${appName || 'your app'}, add these two settings to its host (for example in Render → Environment):`),
-    h('div', { class: 'secret', style: 'white-space:pre-wrap' }, env)),
-    [{ label: 'Copy settings', run: async () => { try { await navigator.clipboard.writeText(env); toast('Copied'); } catch { toast('Select and copy it by hand', true); } return false; } },
-     { label: 'Copy key', run: async () => { try { await navigator.clipboard.writeText(secret); toast('Copied'); } catch { toast('Select and copy it by hand', true); } return false; } },
-     { label: 'Done', cls: 'primary' }]);
-};
-
 // ---------- layout ----------
 function header(title, sub, ...right) {
   return h('div', { class: 'top' }, h('div', {}, h('h2', {}, title), sub && h('p', {}, sub)), h('div', { class: 'row', style: 'flex:0 1 auto' }, right));
@@ -204,28 +229,198 @@ function show(tab) {
   state.tab = tab;
   for (const b of document.querySelectorAll('nav [data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
   for (const s of document.querySelectorAll('main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + tab);
-  ({ apps: renderApps, data: renderData, users: renderUsers, settings: renderSettings })[tab]();
+  ({ apps: renderApps, data: renderData, users: renderUsers, settings: renderSettings, services: renderServices })[tab]();
 }
 
 async function loadApps() {
   state.apps = (await admin('/apps')).data;
   if (!state.apps.some((a) => a.id === state.appId)) setApp(state.apps[0]?.id || '');
+  if (!state.services) state.services = (await admin('/services')).data;
+}
+const currentApp = () => state.apps.find((a) => a.id === state.appId);
+// Tick boxes for the services an app can use. Returns the element; read the choice with .value().
+function servicePicker(selected) {
+  const on = new Set(selected || (state.services || []).map((s) => s.id));
+  const boxes = (state.services || []).map((s) => {
+    const cb = h('input', { type: 'checkbox', value: s.id, checked: on.has(s.id) });
+    return h('label', { title: s.description }, cb, s.name);
+  });
+  const el = h('div', { class: 'checks' }, boxes);
+  el.value = () => boxes.map((l) => l.firstChild).filter((cb) => cb.checked).map((cb) => cb.value);
+  return el;
+}
+
+// ---------- icons ----------
+const COLORS = ['#f59e0b', '#22c55e', '#60a5fa', '#c084fc', '#f87171', '#2dd4bf', '#f472b6'];
+/** An app's icon: its picture, its emoji, or its first letter on a colour. */
+function avatar(a, size = 40) {
+  const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.48)}px`;
+  if (a.icon && a.icon.startsWith('data:')) return h('img', { class: 'av', src: a.icon, alt: '', style: st });
+  const n = [...String(a.id || a.name || 'x')].reduce((s, c) => s + c.charCodeAt(0), 0);
+  return h('span', { class: 'av', style: st + (a.icon ? ';background:var(--panel2)' : `;background:${COLORS[n % COLORS.length]};color:#111`) }, a.icon || String(a.name || '?').trim().charAt(0).toUpperCase() || '?');
+}
+/** Reads a picture and shrinks it to at most `px` pixels, so it fits the size limit. */
+const readImage = (file, px = 256) => new Promise((ok, no) => {
+  if (!/^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(file.type)) return no(new Error('Use a PNG, JPEG, WebP, GIF or SVG picture'));
+  const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => {
+    const w = img.naturalWidth || px, hgt = img.naturalHeight || px, s = Math.min(1, px / Math.max(w, hgt));
+    const c = h('canvas', { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(hgt * s)) });
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    let d = c.toDataURL('image/png');
+    if (d.length * 0.75 > 120 * 1024) d = c.toDataURL('image/jpeg', 0.85);
+    ok(d);
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); no(new Error('That picture could not be read')); };
+  img.src = url;
+});
+/** Choose an icon: an emoji, or upload a picture. el.value() → '' | emoji | data URL. */
+function iconPicker(current, name, px) {
+  let value = current || '';
+  const preview = h('span', { style: 'flex:none' });
+  const draw = () => preview.replaceChildren(avatar({ name, icon: value, id: name }, 48));
+  const emoji = h('input', { placeholder: 'Emoji, e.g. 🛒', maxlength: 8, style: 'width:140px;flex:none', value: value.startsWith('data:') ? '' : value, oninput: () => { value = emoji.value.trim(); draw(); } });
+  const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: async () => {
+    const f = file.files[0]; if (!f) return;
+    try { value = await readImage(f, px); emoji.value = ''; draw(); } catch (e) { toast(e.message, true); }
+  } });
+  draw();
+  const el = h('div', { class: 'iconrow' }, preview, emoji,
+    h('button', { class: 'btn small', type: 'button', onclick: () => file.click() }, 'Upload picture'),
+    h('button', { class: 'btn small', type: 'button', onclick: () => { value = ''; emoji.value = ''; draw(); } }, 'Use default'), file);
+  el.value = () => value;
+  return el;
+}
+
+// ---------- Connect an app: key, ready-made code, test ----------
+const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Select the text and copy it by hand', true); } };
+const SNIPPETS = {
+  html: ['Website (HTML)', 'Paste before </body> on any page. No build tools needed.', (u, k) => `<script src="${u}/sdk.js"><\/script>
+<script>
+  const api = MasterAPI.connect({ url: '${u}', key: '${k}' });
+
+  // Save something, then read it back (newest first)
+  api.data('messages').create({ text: 'Hello!' })
+    .then(() => api.data('messages').list({ sort: '-createdAt', limit: 10 }))
+    .then(({ data }) => console.log(data));
+<\/script>`],
+  react: ['React / Vite', 'Add the script line to index.html, the two values to .env, then use api anywhere.', (u, k) => `<!-- index.html, inside <head> -->
+<script src="${u}/sdk.js"><\/script>
+
+# .env
+VITE_API_URL=${u}
+VITE_API_KEY=${k}
+
+// src/lib/api.js
+export const api = window.MasterAPI.connect({
+  url: import.meta.env.VITE_API_URL,
+  key: import.meta.env.VITE_API_KEY,
+});
+
+// in a component
+const { data } = await api.data('products').list({ sort: 'name' });`],
+  node: ['Node.js', 'Node 18 or newer. Download the library once, then require it.', (u, k) => `# once, in your project folder
+curl -o masterapi-sdk.js ${u}/sdk.js
+
+# .env
+MASTERAPI_URL=${u}
+MASTERAPI_KEY=${k}
+
+// index.js
+require('dotenv').config();
+const api = require('./masterapi-sdk.js').connect({ url: process.env.MASTERAPI_URL, key: process.env.MASTERAPI_KEY });
+
+(async () => {
+  const order = await api.data('orders').create({ item: 'Pen', qty: 2 });
+  console.log('saved', order.id);
+})();`],
+  python: ['Python', 'Uses the requests package (pip install requests).', (u, k) => `import os, requests
+
+API = os.environ.get("MASTERAPI_URL", "${u}") + "/api/v1"
+HEADERS = {"X-API-Key": os.environ.get("MASTERAPI_KEY", "${k}")}
+
+def api(method, path, **kw):
+    r = requests.request(method, API + path, headers=HEADERS, timeout=90, **kw)
+    r.raise_for_status()
+    return r.json()
+
+note = api("POST", "/data/notes", json={"text": "Hello from Python"})["data"]
+print(api("GET", "/data/notes", params={"sort": "-createdAt"})["data"])`],
+  curl: ['cURL', 'Try it from a terminal.', (u, k) => `curl -X POST ${u}/api/v1/data/notes \\
+  -H "X-API-Key: ${k}" -H "Content-Type: application/json" \\
+  -d '{"text":"Hello"}'
+
+curl "${u}/api/v1/data/notes?sort=-createdAt" -H "X-API-Key: ${k}"`],
+  env: ['Just the settings', 'For any host (Render, Vercel, Netlify…): add these two environment variables to your app.', (u, k) => `MASTERAPI_URL=${u}
+MASTERAPI_KEY=${k}`],
+};
+function connectDialog(a, freshKey) {
+  const u = location.origin;
+  let key = freshKey || '';
+  let lang = 'html';
+  const code = h('pre', { style: 'max-height:300px' });
+  const hint = h('p', { class: 'muted', style: 'margin:0' });
+  const tabs = h('div', { class: 'chips', style: 'margin:0' });
+  const draw = () => {
+    const [, note, fn] = SNIPPETS[lang];
+    hint.textContent = note;
+    code.textContent = fn(u, key || 'PASTE_YOUR_APP_KEY_HERE');
+    tabs.replaceChildren(...Object.entries(SNIPPETS).map(([id, [label]]) => h('button', { type: 'button', class: id === lang ? 'on' : '', onclick: () => { lang = id; draw(); } }, label)));
+  };
+  const result = h('p', { class: 'muted', style: 'margin:0' });
+  const keyIn = h('input', { placeholder: 'mk_live_… (paste the key you saved)', autocomplete: 'off', spellcheck: false, oninput: () => { key = keyIn.value.trim(); draw(); } });
+  const keyStep = freshKey
+    ? h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'This is the app’s key. Copy it now: it is shown only once (if you lose it, press “New key” on the app).'),
+        h('div', { class: 'secret', style: 'margin:0' }, freshKey), h('button', { class: 'btn small', type: 'button', onclick: () => copy(freshKey) }, 'Copy key'))
+    : h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Keys are shown only once, when they are made. Paste the key you saved to fill it into the code, or make a new one (the old one then stops working).'),
+        h('div', { class: 'row' }, h('div', { style: 'flex:3 1 260px' }, keyIn), h('button', { class: 'btn small', type: 'button', onclick: () => confirmBox('Make a new key?', `The current key for “${a.name}” stops working immediately.`, 'New key', async () => {
+          const r = await run(() => admin(`/apps/${a.id}/rotate-key`, { method: 'POST' })); if (!r) return false;
+          setTimeout(() => connectDialog(a, r.apiKey), 50);
+        }) }, 'New key')));
+  const test = async (btn) => {
+    if (!key) return (result.textContent = 'Paste the key first.');
+    await busy(btn, async () => {
+      try {
+        const r = await fetch(u + '/api/v1/me', { headers: { 'X-API-Key': key } });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+        result.style.color = 'var(--ok)';
+        result.textContent = `✓ Connected as “${j.data.name}”. Your app can use: ${(j.data.services || []).map((id) => state.services?.find((s) => s.id === id)?.name || id).join(', ')}.`;
+      } catch (e) { result.style.color = 'var(--bad)'; result.textContent = '✗ ' + e.message; }
+    });
+  };
+  draw();
+  const step = (n, title, ...body) => h('div', { class: 'step' }, h('span', { class: 'num' }, String(n)), h('div', { class: 'stack', style: 'flex:1;min-width:0' }, h('b', {}, title), ...body));
+  dialog(h('span', { class: 'iconrow' }, avatar(a, 32), `Connect “${a.name}”`), h('div', { class: 'stack' },
+    step(1, 'The key', keyStep),
+    step(2, 'Add this code to your app', tabs, hint, code, h('button', { class: 'btn small', type: 'button', onclick: () => copy(code.textContent) }, 'Copy code')),
+    step(3, 'Check it works', h('div', { class: 'row', style: 'align-items:center' }, h('button', { class: 'btn small primary', type: 'button', onclick: (e) => test(e.target) }, 'Test connection'), h('div', { style: 'flex:3 1 200px' }, result))),
+    h('p', { class: 'muted', style: 'font-size:.8rem' }, 'Keep keys in server code or environment settings when you can. If the key must be in a web page, add the site under Details → Allowed websites.')),
+    [{ label: 'Done', cls: 'primary' }], true);
 }
 
 // ---------- Apps ----------
 async function renderApps() {
   const root = clear($('#tab-apps'));
   await run(loadApps);
-  const name = h('input', { id: 'newName', placeholder: 'e.g. My shop', maxlength: 80 });
-  const origins = h('input', { placeholder: 'https://mysite.com, https://other.com (optional)' });
-  const hook = h('input', { placeholder: 'https://… (optional)' });
+  const name = h('input', { id: 'newName', placeholder: 'e.g. My shop', maxlength: 80, required: true });
+  const origins = h('input', { placeholder: 'https://mysite.com (optional)' });
+  const picker = servicePicker();
+  const icon = iconPicker('', 'A', 256);
+  name.addEventListener('input', () => { /* keep the default letter in step with the name */ });
+  const more = h('details', { style: 'margin-top:12px' }, h('summary', { class: 'muted', style: 'cursor:pointer' }, 'More options: icon, website, services'),
+    h('div', { class: 'stack', style: 'margin-top:10px' },
+      h('div', {}, h('label', {}, 'Icon'), icon),
+      h('div', {}, h('label', {}, 'Website that will call the API from the browser (comma-separated)'), origins),
+      h('div', {}, h('label', {}, 'Services this app can use (change any time)'), picker)));
   const create = async () => {
     const r = await run(() => admin('/apps', { method: 'POST', body: {
-      name: name.value, allowedOrigins: origins.value.split(',').map((s) => s.trim()).filter(Boolean), webhookUrl: hook.value.trim() } }), 'App created');
+      name: name.value, icon: icon.value(), allowedOrigins: origins.value.split(',').map((s) => s.trim()).filter(Boolean), services: picker.value() } }), 'App created');
     if (!r) return;
     setApp(r.data.id);
-    showSecret('Your API key', 'Copy it now — it is only shown once. Your app sends it in the X-API-Key header.', r.apiKey, r.data.name);
-    renderApps();
+    await renderApps();
+    connectDialog(r.data, r.apiKey);
   };
   const hl = await fetch('/api/health').then((r) => r.json()).catch(() => null);
   const pill = (ok, text, warn) => h('span', { class: 'tag ' + (ok ? 'ok' : warn ? 'off' : '') }, text);
@@ -234,25 +429,33 @@ async function renderApps() {
     pill(hl.services.ai.configured, hl.services.ai.configured ? 'AI: on' : 'AI: off (set HF_TOKEN)'),
     pill(hl.services.mail.configured, hl.services.mail.configured ? 'Mail: on' : 'Mail: off (set RESEND_API_KEY)'),
     h('span', { class: 'tag' }, 'v' + hl.version));
+  const warn = hl?.warnings?.length ? h('div', { class: 'card', style: 'border-color:#6b2222' }, hl.warnings.map((w) => h('p', { class: 'muted', style: 'margin:2px 0;color:#fecaca' }, '⚠ ' + w))) : null;
   root.append(
-    header('Apps', 'Each app has its own API key and its own separate data.'),
-    status,
+    header('Apps', 'Each app (website, mobile app, script…) gets its own key and its own separate data.'),
+    ...[status, warn].filter(Boolean),
+    h('div', { class: 'card steps' },
+      h('div', { class: 'step' }, h('span', { class: 'num' }, '1'), h('div', {}, h('b', {}, 'Create'), h('p', { class: 'muted' }, 'Name it after your app.'))),
+      h('div', { class: 'step' }, h('span', { class: 'num' }, '2'), h('div', {}, h('b', {}, 'Copy'), h('p', { class: 'muted' }, 'The key and ready-made code for HTML, React, Node, Python or cURL.'))),
+      h('div', { class: 'step' }, h('span', { class: 'num' }, '3'), h('div', {}, h('b', {}, 'Test'), h('p', { class: 'muted' }, 'One click checks your app can reach the API.')))),
     h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); create(); } },
-      h('h3', {}, 'New app'),
-      h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Name'), name), h('div', {}, h('label', {}, 'Allowed websites'), origins), h('div', {}, h('label', {}, 'Webhook URL'), hook),
-        h('button', { class: 'btn primary' }, 'Create app'))),
-    state.apps.length ? h('div', { class: 'list' }, state.apps.map(appRow)) : h('div', { class: 'empty' }, 'No apps yet. Create your first one above.'));
+      h('h3', {}, 'Attach a new app'),
+      h('div', { class: 'row' }, h('div', { style: 'flex:3 1 240px' }, h('label', {}, 'App name'), name), h('button', { class: 'btn primary' }, 'Create & connect')),
+      more),
+    state.apps.length ? h('div', { class: 'list' }, state.apps.map(appRow)) : h('div', { class: 'empty' }, 'No apps yet. Type a name above and press “Create & connect”.'));
 }
 function appRow(a) {
-  return h('div', { class: 'item' },
-    h('div', { class: 'info' }, h('b', {}, a.name), h('span', { class: 'muted' }, `${a.keyPrefix}… · ${a.rateLimitPerMinute}/min · created ${fmtDate(a.createdAt)}`)),
+  return h('div', { class: 'item', 'data-app': a.id },
+    avatar(a),
+    h('div', { class: 'info' }, h('b', {}, a.name), h('span', { class: 'muted' }, `${a.keyPrefix}… · ${a.lastUsedAt ? 'last used ' + fmtDate(a.lastUsedAt) : 'created ' + fmtDate(a.createdAt)}`),
+      h('span', { class: 'muted', style: 'display:block;font-size:.8rem' }, 'Services: ' + ((a.services || []).map((id) => state.services?.find((s) => s.id === id)?.name || id).join(', ') || 'none'))),
     h('span', { class: 'tag ' + (a.active ? 'ok' : 'off') }, a.active ? 'Active' : 'Disabled'),
     h('div', { class: 'actions' },
+      h('button', { class: 'btn small primary', onclick: () => connectDialog(a) }, 'Connect'),
       h('button', { class: 'btn small', onclick: () => appDetails(a) }, 'Details'),
       h('button', { class: 'btn small', onclick: async () => { await run(() => admin('/apps/' + a.id, { method: 'PATCH', body: { active: !a.active } }), a.active ? 'App disabled' : 'App enabled'); renderApps(); } }, a.active ? 'Disable' : 'Enable'),
       h('button', { class: 'btn small', onclick: () => confirmBox('Replace API key?', `The current key for “${a.name}” stops working immediately.`, 'Replace key', async () => {
         const r = await run(() => admin(`/apps/${a.id}/rotate-key`, { method: 'POST' })); if (!r) return false;
-        setTimeout(() => showSecret('New API key', 'Copy it now — it is only shown once.', r.apiKey, a.name), 50);
+        setTimeout(() => connectDialog(a, r.apiKey), 50);
       }) }, 'New key'),
       h('button', { class: 'btn small danger', onclick: () => {
         const purge = h('input', { type: 'checkbox', style: 'width:auto;margin-right:8px', checked: true });
@@ -263,19 +466,25 @@ function appRow(a) {
 async function appDetails(a) {
   const r = await run(() => admin('/apps/' + a.id)); if (!r) return;
   const d = r.data;
+  const name = h('input', { value: d.name, maxlength: 80 });
+  const icon = iconPicker(d.icon, d.name, 256);
   const edit = h('input', { type: 'number', min: 1, value: d.rateLimitPerMinute });
   const origins = h('input', { value: (d.allowedOrigins || []).join(', ') });
   const hook = h('input', { value: d.webhookUrl || '' });
   const contact = h('input', { type: 'email', value: d.contactEmail || '', placeholder: 'Where contact messages are emailed' });
-  dialog(d.name, h('div', {},
+  const picker = servicePicker(d.services);
+  dialog(h('span', { class: 'iconrow' }, avatar(d, 32), d.name), h('div', {},
     h('p', { class: 'muted' }, 'Collections: ' + (d.collections.length ? d.collections.join(', ') : 'none yet')),
     h('p', { class: 'muted' }, 'Last 7 days: ' + (d.usage.slice(0, 7).map((u) => `${u.day.slice(5)}: ${u.requests}${u.aiChats ? ` (${u.aiChats} AI)` : ''}`).join(' · ') || 'no requests yet')),
-    h('label', {}, 'Requests per minute'), edit, h('label', { style: 'margin-top:10px' }, 'Allowed websites (comma-separated)'), origins,
+    h('label', {}, 'Name'), name,
+    h('label', { style: 'margin-top:10px' }, 'Icon'), icon,
+    h('label', { style: 'margin-top:10px' }, 'Services'), picker,
+    h('label', { style: 'margin-top:10px' }, 'Requests per minute'), edit, h('label', { style: 'margin-top:10px' }, 'Allowed websites (comma-separated)'), origins,
     h('label', { style: 'margin-top:10px' }, 'Contact email (for the mail service)'), contact,
     h('label', { style: 'margin-top:10px' }, 'Webhook URL'), hook,
     h('label', { style: 'margin-top:10px' }, 'Webhook secret (to verify signatures)'), h('div', { class: 'secret' }, d.webhookSecret)),
     [{ label: 'Close' }, { label: 'Save', cls: 'primary', run: async () => {
-      if (!(await run(() => admin('/apps/' + a.id, { method: 'PATCH', body: { rateLimitPerMinute: Number(edit.value), allowedOrigins: origins.value.split(',').map((s) => s.trim()).filter(Boolean), webhookUrl: hook.value.trim(), contactEmail: contact.value.trim() } }), 'Saved'))) return false;
+      if (!(await run(() => admin('/apps/' + a.id, { method: 'PATCH', body: { name: name.value, icon: icon.value(), rateLimitPerMinute: Number(edit.value), allowedOrigins: origins.value.split(',').map((s) => s.trim()).filter(Boolean), webhookUrl: hook.value.trim(), contactEmail: contact.value.trim(), services: picker.value() } }), 'Saved'))) return false;
       renderApps();
     } }]);
 }
@@ -340,7 +549,8 @@ async function renderUsers(q = '') {
   root.append(header('Users', 'People who signed up through your apps.', appPicker(() => renderUsers())));
   if (!state.apps.length) return root.append(noApps());
   const search = h('input', { placeholder: 'Search by name or email', value: q });
-  root.append(h('form', { class: 'row', style: 'margin-bottom:14px', onsubmit: (e) => { e.preventDefault(); renderUsers(search.value.trim()); } }, h('div', { style: 'flex:3 1 260px' }, search), h('button', { class: 'btn' }, 'Search')));
+  root.append(h('form', { class: 'row', style: 'margin-bottom:14px', onsubmit: (e) => { e.preventDefault(); renderUsers(search.value.trim()); } }, h('div', { style: 'flex:3 1 260px' }, search), h('button', { class: 'btn' }, 'Search'),
+    h('button', { class: 'btn primary', type: 'button', onclick: () => addUser(q) }, '+ Add user')));
   const r = await run(() => appApi('/auth/users?limit=50' + (q ? '&q=' + encodeURIComponent(q) : '')));
   if (!r) return;
   root.append(r.data.length ? h('div', { class: 'list' }, r.data.map((u) => h('div', { class: 'item' },
@@ -352,6 +562,16 @@ async function renderUsers(q = '') {
     : h('div', { class: 'empty' }, q ? 'No users match.' : 'No users yet.'));
 }
 
+function addUser(q) {
+  const email = h('input', { type: 'email', placeholder: 'person@example.com' }), name = h('input', { placeholder: 'optional' }), pw = h('input', { type: 'text', placeholder: '8+ characters, a letter and a number', autocomplete: 'off' });
+  dialog('Add user', h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Creates an account they can log in to from your app. Tell them the password; they can change it later.'),
+    h('div', {}, h('label', {}, 'Email'), email), h('div', {}, h('label', {}, 'Name'), name), h('div', {}, h('label', {}, 'Password'), pw)),
+    [{ label: 'Cancel' }, { label: 'Add user', cls: 'primary', run: async () => {
+      if (!(await run(() => appApi('/auth/register', { method: 'POST', body: { email: email.value.trim(), name: name.value.trim(), password: pw.value } }), 'User added'))) return false;
+      renderUsers(q);
+    } }]);
+}
+
 // ---------- Settings (key-value) & counters ----------
 async function renderSettings() {
   const root = clear($('#tab-settings'));
@@ -359,7 +579,7 @@ async function renderSettings() {
   root.append(header('Settings & counters', 'Small values your apps read and write: flags, config, view counts.', appPicker(renderSettings)));
   if (!state.apps.length) return root.append(noApps());
   const [kv, ct] = await Promise.all([run(() => appApi('/kv')), run(() => appApi('/counters'))]);
-  const k = h('input', { placeholder: 'key, e.g. theme' }), v = h('input', { placeholder: 'value (text, number or JSON)' });
+  const k = h('input', { placeholder: 'key, e.g. theme', required: true }), v = h('input', { placeholder: 'value (text, number or JSON)' });
   root.append(h('h3', { style: 'margin:6px 0 10px' }, 'Key-value store'),
     h('form', { class: 'card row', onsubmit: async (e) => { e.preventDefault(); let val = v.value; try { val = JSON.parse(val); } catch {}
       if (await run(() => appApi('/kv/' + encodeURIComponent(k.value.trim()), { method: 'PUT', body: { value: val } }), 'Saved')) renderSettings(); } },
@@ -369,7 +589,7 @@ async function renderSettings() {
       h('div', { class: 'actions' }, h('button', { class: 'btn small', onclick: () => { k.value = key; v.value = JSON.stringify(val); k.focus(); } }, 'Edit'),
         h('button', { class: 'btn small danger', onclick: async () => { await run(() => appApi('/kv/' + encodeURIComponent(key), { method: 'DELETE' }), 'Deleted'); renderSettings(); } }, 'Delete')))))
       : h('div', { class: 'empty' }, 'No settings saved yet.'));
-  const cn = h('input', { placeholder: 'counter name, e.g. page-views' });
+  const cn = h('input', { placeholder: 'counter name, e.g. page-views', required: true });
   root.append(h('h3', { style: 'margin:26px 0 10px' }, 'Counters'),
     h('form', { class: 'card row', onsubmit: async (e) => { e.preventDefault(); if (await run(() => appApi(`/counters/${encodeURIComponent(cn.value.trim())}/increment`, { method: 'POST', body: {} }), 'Counter updated')) renderSettings(); } },
       h('div', {}, cn), h('button', { class: 'btn primary' }, 'Create / +1')),
@@ -379,6 +599,291 @@ async function renderSettings() {
         h('button', { class: 'btn small', onclick: async () => { await run(() => appApi(`/counters/${encodeURIComponent(name)}/increment`, { method: 'POST', body: {} })); renderSettings(); } }, '+1'),
         h('button', { class: 'btn small danger', onclick: async () => { await run(() => appApi('/counters/' + encodeURIComponent(name), { method: 'DELETE' }), 'Deleted'); renderSettings(); } }, 'Delete')))))
       : h('div', { class: 'empty' }, 'No counters yet.'));
+}
+
+// ---------- Services: turn them on for an app, and use them from here ----------
+const svc = { open: '', prefix: '' };
+async function renderServices() {
+  const root = clear($('#tab-services'));
+  await run(loadApps);
+  root.append(header('Services', 'Choose what each app can use, then try any service right here as that app.', appPicker(() => { svc.open = ''; renderServices(); })));
+  if (!state.apps.length) return root.append(noApps());
+  const app = currentApp();
+  const on = new Set(app.services || []);
+  const toggle = async (id) => {
+    const next = on.has(id) ? [...on].filter((x) => x !== id) : [...on, id];
+    const name = state.services.find((s) => s.id === id).name;
+    if (await run(() => admin('/apps/' + app.id, { method: 'PATCH', body: { services: next } }), `${name} turned ${on.has(id) ? 'off' : 'on'} for ${app.name}`)) {
+      if (on.has(id) && svc.open === id) svc.open = '';
+      renderServices();
+    }
+  };
+  root.append(h('div', { class: 'grid' }, state.services.map((s) => h('div', { class: 'svc' + (svc.open === s.id ? ' open' : ''), 'data-service': s.id },
+    h('div', { class: 'head' }, h('b', {}, s.name), h('span', { class: 'tag ' + (on.has(s.id) ? 'ok' : '') }, on.has(s.id) ? 'On' : 'Off')),
+    h('p', { class: 'muted' }, s.description),
+    s.hint && h('p', { class: 'muted', style: `font-size:.8rem;color:${s.ready ? 'var(--muted)' : '#fca5a5'}` }, s.hint),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn small', onclick: () => toggle(s.id) }, on.has(s.id) ? 'Turn off' : 'Turn on'),
+      h('button', { class: 'btn small' + (on.has(s.id) ? ' primary' : ''), disabled: !on.has(s.id), onclick: () => {
+        if (['data', 'accounts', 'settings'].includes(s.id)) return show({ data: 'data', accounts: 'users', settings: 'settings' }[s.id]);
+        svc.open = svc.open === s.id ? '' : s.id; renderServices();
+      } }, svc.open === s.id ? 'Close' : 'Open'))))));
+  if (svc.open && on.has(svc.open)) {
+    const panel = h('div', { class: 'card', id: 'svc-panel' });
+    root.append(panel);
+    await PANELS[svc.open](panel);
+  }
+}
+const out = () => h('pre', { class: 'hidden' });
+const showOut = (el, v) => { el.textContent = typeof v === 'string' ? v : JSON.stringify(v, null, 2); el.classList.remove('hidden'); };
+const busy = async (btn, fn) => { btn.disabled = true; const t = btn.textContent; btn.textContent = 'Working…'; try { return await fn(); } finally { btn.disabled = false; btn.textContent = t; } };
+function saveBlob({ blob, name }) {
+  const a = h('a', { href: URL.createObjectURL(blob), download: name });
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
+
+const PANELS = {
+  async ai(root) {
+    const [st, tk] = await Promise.all([run(() => appApi('/ai/status')), run(() => appApi('/ai/tasks'))]);
+    const tasks = tk?.write || [];
+    const models = st?.models || [];
+    const task = h('select', {}, h('option', { value: 'chat' }, 'Chat'), tasks.map((t) => h('option', { value: t }, t)));
+    const model = h('select', {}, models.map((m, i) => h('option', { value: m }, m + (i === 0 ? ' (default)' : ''))));
+    const system = h('input', { placeholder: 'e.g. You are a friendly assistant for my shop (optional)' });
+    const text = h('textarea', { rows: 4, placeholder: 'Ask something, or paste the text to work on' });
+    const res = out();
+    const go = h('button', { class: 'btn primary' }, 'Send');
+    const streamChat = async () => {
+      showOut(res, '…');
+      const r = await fetch('/api/v1/ai/chat', { method: 'POST', headers: { 'X-Master-Key': state.key, 'X-App-Id': state.appId, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: text.value, system: system.value.trim() || undefined, model: model.value, stream: true }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Request failed (${r.status})`);
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      let buf = '', full = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (value) buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const line = buf.slice(0, i).replace(/^data:\s*/, ''); buf = buf.slice(i + 2);
+          let j; try { j = JSON.parse(line); } catch { continue; }
+          if (j.delta) { full += j.delta; showOut(res, full); }
+          if (j.error) throw new Error(j.error);
+          if (j.done) showOut(res, `${j.reply}\n\n— ${j.model}, ${(j.ms / 1000).toFixed(1)} s`);
+        }
+        if (done) break;
+      }
+    };
+    root.append(h('h3', {}, 'AI chat & writing'),
+      st && !st.configured && h('p', { class: 'muted', style: 'color:#fca5a5' }, 'AI is off: add HF_TOKEN on the server (Render → Environment), then redeploy.'),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        if (task.value === 'chat') return run(streamChat);
+        const r = await run(() => appApi('/ai/write', { method: 'POST', body: { task: task.value, text: text.value, model: model.value, instructions: system.value.trim() || undefined } }));
+        if (r) showOut(res, (r.text ?? '') + (r.model ? `\n\n— ${r.model}` : ''));
+      }); } },
+      h('div', { class: 'row' }, h('div', { style: 'flex:0 1 170px' }, h('label', {}, 'What to do'), task), h('div', { style: 'flex:2 1 240px' }, h('label', {}, 'Model'), model)),
+      h('div', {}, h('label', {}, 'System prompt / instructions'), system),
+      text, go), res);
+    // Which Hugging Face models the server uses, in order: the first is the default, the rest are tried if it fails.
+    const list = h('textarea', { rows: 5, spellcheck: false });
+    const cur = await run(() => admin('/ai/models'));
+    if (!cur) return;
+    list.value = cur.models.join('\n');
+    root.append(h('details', { style: 'margin-top:18px' }, h('summary', { style: 'cursor:pointer' }, h('b', {}, 'Models (for all apps)')),
+      h('div', { class: 'stack', style: 'margin-top:10px' },
+        h('p', { class: 'muted' }, 'One Hugging Face model id per line, e.g. deepseek-ai/DeepSeek-V4-Flash. The first is the default; if it fails or is busy the next is tried. Find models at huggingface.co/models?inference_provider=all. Add :provider to pick a provider, e.g. deepseek-ai/DeepSeek-V4-Flash:novita.'),
+        list,
+        h('div', { class: 'actions' },
+          h('button', { class: 'btn small primary', type: 'button', onclick: async () => { if (await run(() => admin('/ai/models', { method: 'PUT', body: { models: list.value.split('\n') } }), 'Models saved')) renderServices(); } }, 'Save models'),
+          h('button', { class: 'btn small', type: 'button', onclick: () => { const ls = list.value.split('\n').map((s) => s.trim()).filter(Boolean); const d = 'deepseek-ai/DeepSeek-V4-Flash'; list.value = [d, ...ls.filter((m) => m !== d)].join('\n'); } }, 'Make DeepSeek-V4-Flash the default'),
+          h('button', { class: 'btn small', type: 'button', onclick: async () => { if (await run(() => admin('/ai/models', { method: 'PUT', body: { models: [] } }), 'Back to the server defaults')) renderServices(); } }, 'Reset to server defaults')))));
+  },
+
+  async crypto(root) {
+    const text = h('textarea', { rows: 3, placeholder: 'Text to encrypt, decrypt, or hash' });
+    const algo = h('select', {}, ['sha256', 'sha512', 'sha384', 'sha1', 'md5'].map((a) => h('option', { value: a }, a.toUpperCase())));
+    const secret = h('input', { placeholder: 'secret (for HMAC only)' });
+    const res = out();
+    const act = (label, fn) => h('button', { class: 'btn small', type: 'button', onclick: (e) => busy(e.target, async () => { const r = await run(fn); if (r) showOut(res, r); }) }, label);
+    root.append(h('h3', {}, 'Encryption & hashing'),
+      h('p', { class: 'muted' }, 'Encryption uses AES-256-GCM with a key only this app can use. Keep ciphertexts anywhere; only this app (on this server) can decrypt them.'),
+      h('div', { class: 'stack' }, text,
+        h('div', { class: 'actions' },
+          act('Encrypt', async () => (await appApi('/crypto/encrypt', { method: 'POST', body: { text: text.value } })).ciphertext),
+          act('Decrypt', async () => { const r = await appApi('/crypto/decrypt', { method: 'POST', body: { ciphertext: text.value.trim() } }); return r.json !== undefined ? r.json : r.text; }),
+          act('Hash password', async () => (await appApi('/crypto/password/hash', { method: 'POST', body: { password: text.value } })).hash),
+          act('Random secret', async () => (await appApi('/crypto/random?bytes=32')).value)),
+        h('div', { class: 'row' }, h('div', { style: 'flex:0 1 140px' }, h('label', {}, 'Algorithm'), algo), h('div', {}, h('label', {}, 'HMAC secret'), secret),
+          act('Hash', async () => (await appApi('/crypto/hash', { method: 'POST', body: { text: text.value, algorithm: algo.value } })).hash),
+          act('HMAC', async () => (await appApi('/crypto/hmac', { method: 'POST', body: { text: text.value, secret: secret.value, algorithm: algo.value } })).hmac))),
+      res, h('p', { class: 'muted', style: 'font-size:.8rem;margin-top:8px' }, 'Tip: paste a result back in the box and press Decrypt to get the text back.'));
+  },
+
+  async ids(root) {
+    const res = out();
+    const prefix = h('input', { placeholder: 'e.g. INV-', style: 'max-width:140px' }), seq = h('input', { placeholder: 'sequence name, e.g. invoice', value: 'invoice' });
+    const qrText = h('input', { placeholder: 'https://your-site.com or any text' });
+    const img = h('img', { alt: 'QR code', class: 'hidden', style: 'width:200px;height:200px;background:#fff;border-radius:10px;margin-top:10px' });
+    let qrUrl = '';
+    root.append(h('h3', {}, 'IDs & QR codes'),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn small', onclick: async () => { const r = await run(() => appApi('/ids/uuid?count=5')); if (r) showOut(res, r.ids.join('\n')); } }, '5 UUIDs'),
+        h('button', { class: 'btn small', onclick: async () => { const r = await run(() => appApi('/ids/short?count=5&length=10')); if (r) showOut(res, r.ids.join('\n')); } }, '5 short IDs')),
+      h('form', { class: 'row', style: 'margin-top:12px', onsubmit: async (e) => { e.preventDefault(); const r = await run(() => appApi('/ids/sequence/' + encodeURIComponent(seq.value.trim()), { method: 'POST', body: { prefix: prefix.value } })); if (r) showOut(res, `${r.id}   (number ${r.number} in “${r.sequence}”)`); } },
+        h('div', {}, h('label', {}, 'Numbered sequence'), seq), h('div', { style: 'flex:0 1 140px' }, h('label', {}, 'Prefix'), prefix), h('button', { class: 'btn' }, 'Next number')),
+      res,
+      h('form', { class: 'row', style: 'margin-top:18px', onsubmit: async (e) => { e.preventDefault(); const r = await run(() => appApi('/qr', { method: 'POST', body: { text: qrText.value, format: 'png', size: 400 } })); if (r) { qrUrl = r.dataUrl; img.src = qrUrl; img.classList.remove('hidden'); dl.classList.remove('hidden'); } } },
+        h('div', { style: 'flex:3 1 240px' }, h('label', {}, 'QR code for'), qrText), h('button', { class: 'btn primary' }, 'Make QR code')),
+      img);
+    const dl = h('button', { class: 'btn small hidden', style: 'display:block;margin-top:8px', onclick: () => { const a = h('a', { href: qrUrl, download: 'qr-code.png' }); document.body.append(a); a.click(); a.remove(); } }, 'Download PNG');
+    root.append(dl);
+  },
+
+  async otp(root) {
+    const to = h('input', { placeholder: 'email or phone, e.g. jo@example.com' });
+    const deliver = h('select', {}, h('option', { value: 'email' }, 'Email it (needs mail set up)'), h('option', { value: 'none' }, 'Show it to me (to send by SMS)'));
+    const code = h('input', { placeholder: '6-digit code', inputmode: 'numeric', maxlength: 6, style: 'max-width:160px' });
+    const res = out();
+    root.append(h('h3', {}, 'One-time codes'),
+      h('p', { class: 'muted' }, 'Send a 6-digit code to check an email address or phone number. Codes last 10 minutes, allow 5 tries and work once.'),
+      h('form', { class: 'row', onsubmit: async (e) => { e.preventDefault(); const r = await run(() => appApi('/otp/send', { method: 'POST', body: { to: to.value, deliver: deliver.value } })); if (r) showOut(res, r); } },
+        h('div', { style: 'flex:2 1 220px' }, h('label', {}, 'Send a code to'), to), h('div', {}, h('label', {}, 'How'), deliver), h('button', { class: 'btn primary' }, 'Send code')),
+      h('form', { class: 'row', style: 'margin-top:12px', onsubmit: async (e) => { e.preventDefault(); const r = await run(() => appApi('/otp/verify', { method: 'POST', body: { to: to.value, code: code.value } })); if (r) showOut(res, r.valid ? '✓ Correct code' : '✗ ' + r.reason); } },
+        h('div', { style: 'flex:0 1 180px' }, h('label', {}, 'Check a code'), code), h('button', { class: 'btn' }, 'Check')),
+      res);
+  },
+
+  async files(root) {
+    const r = await run(() => appApi('/files?limit=200' + (svc.prefix ? '&prefix=' + encodeURIComponent(svc.prefix) : '')));
+    const usage = await run(() => appApi('/files/usage'));
+    const pick = h('input', { type: 'file', multiple: true });
+    const up = h('button', { class: 'btn primary' }, 'Upload');
+    const upload = () => busy(up, async () => {
+      if (!pick.files.length) return toast('Choose a file first', true);
+      for (const f of pick.files) await run(() => appApi('/files?overwrite=true&path=' + encodeURIComponent(svc.prefix + f.name), { method: 'POST', file: f }), `Uploaded ${f.name}`);
+      renderServices();
+    });
+    const goTo = (p) => { svc.prefix = p; renderServices(); };
+    const crumbs = ['', ...svc.prefix.split('/').filter(Boolean).map((_, i, all) => all.slice(0, i + 1).join('/') + '/')];
+    root.append(h('h3', {}, 'Files'),
+      usage && h('p', { class: 'muted' }, `${usage.files ?? usage.count ?? ''} files · ${fmtSize(usage.bytes || 0)} used${usage.quotaBytes ? ` of ${fmtSize(usage.quotaBytes)}` : ''}`),
+      h('div', { class: 'chips' }, crumbs.map((c) => h('button', { class: c === svc.prefix ? 'on' : '', onclick: () => goTo(c) }, c ? c.split('/').slice(-2, -1)[0] : 'All files')),
+        (r?.folders || []).map((f) => h('button', { onclick: () => goTo(f.endsWith('/') ? f : f + '/') }, '📁 ' + f.replace(svc.prefix, '')))),
+      h('form', { class: 'row', style: 'margin-bottom:14px', onsubmit: (e) => { e.preventDefault(); upload(); } },
+        h('div', { style: 'flex:3 1 260px' }, h('label', {}, `Upload to ${svc.prefix || 'the top folder'}`), pick), up));
+    if (!r) return;
+    root.append(r.data.length ? h('div', { class: 'list' }, r.data.map((f) => h('div', { class: 'item' },
+      h('div', { class: 'info' }, h('b', {}, f.path), h('span', { class: 'muted' }, `${f.type} · ${fmtSize(f.size)} · v${f.version} · ${fmtDate(f.updatedAt)}`)),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn small', onclick: () => run(async () => saveBlob(await request(`/api/v1/files/${encodeURIComponent(f.id)}/content`, { app: true, blob: true }))) }, 'Download'),
+        h('button', { class: 'btn small danger', onclick: () => confirmBox('Delete file?', f.path, 'Delete', async () => {
+          if (!(await run(() => appApi('/files/' + encodeURIComponent(f.id), { method: 'DELETE' }), 'Deleted'))) return false; renderServices(); }) }, 'Delete')))))
+      : h('div', { class: 'empty' }, 'No files here yet. Upload one above.'));
+  },
+
+  async docs(root) {
+    const pick = h('input', { type: 'file', accept: '.pdf,.docx,.txt,.md,.csv,application/pdf' });
+    const what = h('select', {}, h('option', { value: 'parse' }, 'Read the text'), h('option', { value: 'resume' }, 'Extract: CV / resume'),
+      h('option', { value: 'statement' }, 'Extract: bank statement'), h('option', { value: 'receipt' }, 'Extract: receipt / invoice'), h('option', { value: 'fields' }, 'Extract: my own fields'));
+    const fields = h('input', { placeholder: 'e.g. invoice_number, due_date, total', class: 'hidden' });
+    what.addEventListener('change', () => fields.classList.toggle('hidden', what.value !== 'fields'));
+    const res = out();
+    const go = h('button', { class: 'btn primary' }, 'Run');
+    root.append(h('h3', {}, 'Documents'), h('p', { class: 'muted' }, 'PDF, Word (.docx) or text, up to 10 MB. Without AI, extraction uses simple rules.'),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const f = pick.files[0]; if (!f) return toast('Choose a file first', true);
+        const url = what.value === 'parse' ? '/docs/parse' : what.value === 'fields' ? '/docs/extract?fields=' + encodeURIComponent(fields.value) : '/docs/extract?schema=' + what.value;
+        const r = await run(() => appApi(url, { method: 'POST', file: f }));
+        if (r) showOut(res, r);
+      }); } }, h('div', { class: 'row' }, h('div', {}, h('label', {}, 'File'), pick), h('div', {}, h('label', {}, 'What to do'), what)), fields, go), res);
+  },
+
+  async mail(root) {
+    const name = h('input', { value: 'Console test' }), email = h('input', { type: 'email', placeholder: 'you@example.com', required: true });
+    const subject = h('input', { value: 'Test message' }), message = h('textarea', { rows: 3, required: true }, 'Hello! This is a test from the MasterAPI console.');
+    const go = h('button', { class: 'btn primary' }, 'Send test message');
+    const res = out();
+    root.append(h('h3', {}, 'Contact mail'), h('p', { class: 'muted' }, 'Sends a message the same way your contact form would. It is always saved; it is emailed when mail is set up and the app has a contact email (Apps → Details).'),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = await run(() => appApi('/mail/contact', { method: 'POST', body: { name: name.value, email: email.value, subject: subject.value, message: message.value } }));
+        if (r) { showOut(res, r); renderInbox(); }
+      }); } }, h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Name'), name), h('div', {}, h('label', {}, 'Email'), email), h('div', {}, h('label', {}, 'Subject'), subject)), message, go), res);
+    const inbox = h('div', { style: 'margin-top:18px' });
+    root.append(inbox);
+    async function renderInbox() {
+      clear(inbox).append(h('h3', {}, 'Messages received'));
+      try {
+        const r = await appApi('/data/contact_messages?sort=-createdAt&limit=20');
+        inbox.append(r.data.length ? h('div', { class: 'list' }, r.data.map((m) => h('div', { class: 'item' },
+          h('div', { class: 'info' }, h('b', {}, `${m.name} <${m.email}>${m.subject ? ' · ' + m.subject : ''}`), h('span', { class: 'muted' }, `${fmtDate(m.createdAt)} · ${m.emailed ? 'emailed' : 'saved only'}`)),
+          h('pre', {}, m.message)))) : h('div', { class: 'empty' }, 'No messages yet.'));
+      } catch (e) { inbox.append(h('p', { class: 'muted' }, e.message)); }
+    }
+    renderInbox();
+  },
+
+  async web(root) {
+    const url = h('input', { type: 'url', placeholder: 'https://example.com', required: true });
+    const go = h('button', { class: 'btn primary' }, 'Read page');
+    const res = out();
+    root.append(h('h3', {}, 'Web reader'),
+      h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = await run(() => appApi('/web/fetch', { method: 'POST', body: { url: url.value.trim(), maxChars: 4000 } }));
+        if (r) showOut(res, r.error ? r.error : `${r.title || r.url}\n${r.links?.length ? r.links.length + ' links · ' : ''}${r.truncated ? 'first part shown' : ''}\n\n${r.text}`);
+      }); } }, h('div', { style: 'flex:3 1 260px' }, h('label', {}, 'Link'), url), go), res);
+  },
+
+  async agent(root) {
+    const goal = h('textarea', { rows: 3, placeholder: 'e.g. Read https://example.com and write a three-line summary to agent/summary.md', required: true });
+    const steps = h('input', { type: 'number', min: 1, max: 10, value: 6 });
+    const go = h('button', { class: 'btn primary' }, 'Run now');
+    const res = out();
+    const saveName = h('input', { placeholder: 'name to save it as (optional)' });
+    root.append(h('h3', {}, 'Automation agent'), h('p', { class: 'muted' }, 'Reads the web and your files, one step at a time (up to 10 steps, about 85 seconds). It can only write inside the agent/ folder.'),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
+        const r = await run(() => appApi('/agent/run', { method: 'POST', body: { goal: goal.value, maxSteps: Number(steps.value) } }));
+        if (r) showOut(res, `${r.status}: ${r.answer || r.error || ''}\n\n` + (r.steps || []).map((s) => `${s.step}. ${s.action}${s.ok === false ? ' (failed)' : ''}${s.result ? ' → ' + s.result : s.thought ? ' — ' + s.thought : ''}`).join('\n'));
+      }); } }, goal, h('div', { class: 'row' }, h('div', { style: 'flex:0 1 140px' }, h('label', {}, 'Max steps'), steps), h('div', {}, h('label', {}, 'Save as automation'), saveName),
+        h('button', { class: 'btn', type: 'button', onclick: async () => {
+          if (await run(() => appApi('/automations', { method: 'POST', body: { name: saveName.value.trim(), goal: goal.value, maxSteps: Number(steps.value) } }), 'Saved')) renderServices();
+        } }, 'Save'), go)), res);
+    const list = await run(() => appApi('/automations'));
+    if (list?.data.length) root.append(h('h3', { style: 'margin-top:18px' }, 'Saved automations'), h('div', { class: 'list' }, list.data.map((a) => h('div', { class: 'item' },
+      h('div', { class: 'info' }, h('b', {}, a.name), h('span', { class: 'muted' }, a.goal)),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn small', onclick: (e) => busy(e.target, async () => { const r = await run(() => appApi(`/automations/${a.id}/run`, { method: 'POST', body: {} })); if (r) showOut(res, `${r.status}: ${r.answer || r.error || ''}`); }) }, 'Run'),
+        h('button', { class: 'btn small danger', onclick: async () => { if (await run(() => appApi('/automations/' + a.id, { method: 'DELETE' }), 'Deleted')) renderServices(); } }, 'Delete'))))));
+  },
+};
+
+// ---------- the console's own name and icon ----------
+async function loadBranding() {
+  const b = await fetch('/api/branding').then((r) => r.json()).catch(() => null);
+  if (!b) return;
+  for (const img of document.querySelectorAll('.brandIcon')) img.src = b.icon;
+  $('#favicon').href = b.icon;
+  for (const el of document.querySelectorAll('.brandName')) el.replaceChildren(b.name === 'MasterAPI' ? h('span', {}, 'Master', h('span', {}, 'API')) : b.name);
+  document.title = b.name + ' Console';
+}
+async function brandingDialog() {
+  const r = await run(() => admin('/branding')); if (!r) return;
+  const name = h('input', { value: r.data.name, maxlength: 40 });
+  let icon = r.data.icon || '';
+  const preview = h('img', { class: 'av', style: 'width:64px;height:64px', alt: '' });
+  const draw = () => { preview.src = icon || '/icon.svg'; };
+  const file = h('input', { type: 'file', accept: 'image/*', class: 'hidden', onchange: async () => { const f = file.files[0]; if (!f) return; try { icon = await readImage(f, 512); draw(); } catch (e) { toast(e.message, true); } } });
+  draw();
+  dialog('Name & icon', h('div', { class: 'stack' },
+    h('p', { class: 'muted' }, 'Shown on the sign-in page, the browser tab, and your phone’s home screen if you install the console (browser menu → Add to Home screen / Install).'),
+    h('div', {}, h('label', {}, 'Name'), name),
+    h('div', {}, h('label', {}, 'Icon (a square picture works best, e.g. 512×512)'), h('div', { class: 'iconrow' }, preview,
+      h('button', { class: 'btn small', type: 'button', onclick: () => file.click() }, 'Upload picture'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { icon = ''; draw(); } }, 'Use default'), file))),
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async () => {
+      if (!(await run(() => admin('/branding', { method: 'PUT', body: { name: name.value, icon: icon || null } }), 'Saved'))) return false;
+      loadBranding();
+    } }]);
 }
 
 // ---------- sign in / out ----------
@@ -410,7 +915,13 @@ $('#loginForm').addEventListener('submit', async (e) => {
 });
 for (const b of document.querySelectorAll('nav [data-tab]')) b.addEventListener('click', () => show(b.dataset.tab));
 $('#logout').addEventListener('click', signOut);
+$('#branding').addEventListener('click', brandingDialog);
 $('#docs').addEventListener('click', () => window.open('/api/docs', '_blank', 'noopener'));
+loadBranding();
+// Say on the sign-in page when the server is missing something (e.g. MASTER_KEY on Render).
+fetch('/api/health').then((r) => r.json()).then((hl) => {
+  if (hl.warnings?.length) $('#loginWarn').replaceChildren(...hl.warnings.map((w) => h('p', { class: 'muted', style: 'color:#fecaca;margin:6px 0' }, '⚠ ' + w)));
+}).catch(() => {});
 (async () => {
   if (state.key) { try { await admin('/apps'); return enter(); } catch {} }
   $('#login').classList.remove('hidden'); $('#mk').focus();

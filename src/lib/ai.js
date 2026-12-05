@@ -38,11 +38,39 @@ function buildMessages(body) {
   return all;
 }
 
-/** Models to try, in order. A requested model must be one of the configured ones. */
+// ---- Which models, in which order ----
+// The console can change the list without a redeploy (saved in the database); otherwise HF_MODEL / HF_MODELS / the defaults.
+let saved = null;
+const SETTINGS = '_system:settings';
+const MODEL_ID = /^[A-Za-z0-9][\w.-]{0,80}\/[\w.-]{1,100}(:[\w-]{1,40})?$/;
+/** The models in use, in order. */
+const models = () => (saved && saved.length ? saved : config.hfModels);
+async function loadSettings() {
+  const { getStore } = require('./store');
+  const d = await getStore().findOne(SETTINGS, { id: 'ai' }).catch(() => null);
+  saved = Array.isArray(d?.models) && d.models.length ? d.models : null;
+  return models();
+}
+/** Saves the model order (first is the default). An empty list goes back to the server's HF_MODEL / defaults. */
+async function saveModels(list) {
+  if (!Array.isArray(list)) throw bad('models must be a list of Hugging Face model ids, e.g. ["deepseek-ai/DeepSeek-V4-Flash"]');
+  const clean = [...new Set(list.map((m) => String(m || '').trim()).filter(Boolean))];
+  const badOne = clean.find((m) => !MODEL_ID.test(m));
+  if (badOne) throw bad(`"${badOne}" does not look like a Hugging Face model id (owner/model, optionally :provider)`);
+  if (clean.length > 12) throw bad('Up to 12 models');
+  const { getStore, now } = require('./store');
+  const store = getStore();
+  if (!(await store.update(SETTINGS, { id: 'ai' }, { models: clean, updatedAt: now() }))) await store.insert(SETTINGS, [{ id: 'ai', models: clean, createdAt: now(), updatedAt: now() }]);
+  saved = clean.length ? clean : null;
+  return models();
+}
+
+/** Models to try, in order. A requested model must be one of the models in use. */
 function pickModels(requested) {
-  if (requested === undefined || requested === null || requested === '') return config.hfModels;
-  if (!config.hfModels.includes(requested)) throw bad(`Unknown model. Available: ${config.hfModels.join(', ')}`);
-  return [requested, ...config.hfModels.filter((m) => m !== requested)];
+  const list = models();
+  if (requested === undefined || requested === null || requested === '') return list;
+  if (!list.includes(requested)) throw bad(`Unknown model. Available: ${list.join(', ')}. Add more in the console (Services → AI chat & writing → Models).`);
+  return [requested, ...list.filter((m) => m !== requested)];
 }
 
 async function chat({ messages, models, maxTokens, temperature }) {
@@ -64,10 +92,7 @@ async function chat({ messages, models, maxTokens, temperature }) {
       });
       if (r.status === 401 || r.status === 403) {
         // The same token would be refused for every model, so stop here.
-        const why = r.status === 401
-          ? 'Hugging Face says the token is wrong or was deleted. Make a new one at huggingface.co/settings/tokens and paste it as HF_TOKEN.'
-          : 'Hugging Face accepted the token but it may not call models. Edit the token and tick "Make calls to Inference Providers" (or use a "Read" token).';
-        throw new ApiError(502, why, { attempts: [...attempts, { model, error: `HTTP ${r.status}` }], hfStatus: r.status });
+        throw tokenRefused(r.status, [...attempts, { model, error: `HTTP ${r.status}` }]);
       }
       if (!r.ok) {
         attempts.push({ model, error: `HTTP ${r.status}` });
@@ -87,4 +112,78 @@ async function chat({ messages, models, maxTokens, temperature }) {
   throw new ApiError(502, 'No AI model could answer right now. Please try again.', { attempts });
 }
 
-module.exports = { enabled, buildMessages, pickModels, chat };
+/** Explains a refused token (the same token is refused for every model, so callers stop at once). */
+function tokenRefused(status, attempts) {
+  const why = status === 401
+    ? 'Hugging Face says the token is wrong or was deleted. Make a new one at huggingface.co/settings/tokens and paste it as HF_TOKEN.'
+    : 'Hugging Face accepted the token but it may not call models. Edit the token and tick "Make calls to Inference Providers" (or use a "Read" token).';
+  return new ApiError(502, why, { attempts, hfStatus: status });
+}
+
+/**
+ * Streams a reply, calling onDelta(text) for each piece as it arrives (the same Hugging Face endpoint and
+ * format as @huggingface/inference's chatCompletionStream). Models are tried in order until one starts answering;
+ * once text has started, that model finishes the reply. `signal` stops it (e.g. when the caller hangs up).
+ */
+async function chatStream({ messages, models: list, maxTokens, temperature, onDelta, signal }) {
+  if (!enabled()) throw new ApiError(503, 'AI is not configured on this server. Set HF_TOKEN.');
+  const started = Date.now();
+  const attempts = [];
+  for (const model of list) {
+    if (signal?.aborted) break;
+    const ctrl = new AbortController();
+    const stop = () => ctrl.abort();
+    signal?.addEventListener('abort', stop);
+    const firstByte = setTimeout(stop, config.hfTimeoutMs);
+    const total = setTimeout(stop, config.aiStreamMs);
+    let text = '';
+    try {
+      const r = await fetch(config.hfUrl, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${config.hfToken}`, 'content-type': 'application/json', accept: 'text/event-stream' },
+        body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature, stream: true }),
+        signal: ctrl.signal,
+      });
+      if (r.status === 401 || r.status === 403) throw tokenRefused(r.status, [...attempts, { model, error: `HTTP ${r.status}` }]);
+      if (!r.ok) { attempts.push({ model, error: `HTTP ${r.status}` }); continue; }
+      if (!/event-stream/i.test(r.headers.get('content-type') || '')) {
+        // A provider that ignores stream: true sends the whole reply at once.
+        clearTimeout(firstByte);
+        const j = await r.json().catch(() => null);
+        text = j?.choices?.[0]?.message?.content || '';
+        if (text.trim()) { onDelta(text); return { reply: text, model, ms: Date.now() - started }; }
+        attempts.push({ model, error: 'empty reply' });
+        continue;
+      }
+      const decoder = new TextDecoder();
+      let buf = '';
+      for await (const chunk of r.body) {
+        clearTimeout(firstByte);
+        buf += decoder.decode(chunk, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if (data === '[DONE]') break;
+          let j; try { j = JSON.parse(data); } catch { continue; }
+          const piece = j?.choices?.[0]?.delta?.content;
+          if (typeof piece === 'string' && piece) { text += piece; onDelta(piece); }
+        }
+      }
+      if (text) return { reply: text, model, ms: Date.now() - started };
+      attempts.push({ model, error: 'empty reply' });
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      if (text) return { reply: text, model, ms: Date.now() - started, cut: true };   // stopped part-way: keep what arrived
+      attempts.push({ model, error: e.name === 'AbortError' || e.name === 'TimeoutError' ? 'timed out' : 'unreachable' });
+    } finally {
+      clearTimeout(firstByte); clearTimeout(total);
+      signal?.removeEventListener('abort', stop);
+    }
+  }
+  throw new ApiError(502, 'No AI model could answer right now. Please try again.', { attempts });
+}
+
+module.exports = { enabled, buildMessages, pickModels, chat, chatStream, models, loadSettings, saveModels };

@@ -185,6 +185,31 @@
         analyze: function (b) { return request('POST', '/ai/analyze', b); },
         generate: function (b) { return request('POST', '/ai/generate', b); },
         status: function () { return request('GET', '/ai/status'); },
+        /** stream('question' | { prompt, system?, history?, model? }, onText) → the whole reply. onText gets each piece as it arrives. */
+        stream: function (b, onText) {
+          var body = Object.assign(typeof b === 'string' ? { prompt: b } : b, { stream: true });
+          var headers = { 'X-API-Key': key, 'Content-Type': 'application/json' };
+          var t = getToken(); if (t) headers.Authorization = 'Bearer ' + t;
+          return fetchImpl(url + '/api/v1/ai/chat', { method: 'POST', headers: headers, body: JSON.stringify(body) }).then(function (res) {
+            if (!res.ok) return res.json().catch(function () { return {}; }).then(function (j) { throw MasterAPIError(j.error || 'HTTP ' + res.status, res.status, j.details); });
+            var reader = res.body.getReader(), dec = new TextDecoder(), buf = '', full = '', result = null;
+            var pump = function () {
+              return reader.read().then(function (r) {
+                if (r.value) buf += dec.decode(r.value, { stream: true });
+                var i;
+                while ((i = buf.indexOf('\n\n')) >= 0) {
+                  var line = buf.slice(0, i).replace(/^data:\s*/, ''); buf = buf.slice(i + 2);
+                  var j; try { j = JSON.parse(line); } catch (e) { continue; }
+                  if (j.delta) { full += j.delta; if (onText) onText(j.delta, full); }
+                  if (j.error) throw MasterAPIError(j.error, 502);
+                  if (j.done) result = j;
+                }
+                return r.done ? (result ? result.reply : full) : pump();
+              });
+            };
+            return pump();
+          });
+        },
       },
       files: {
         /** upload('folder/name.ext', Blob | File | ArrayBuffer | string, { type }) */
@@ -194,6 +219,31 @@
         list: function (prefix) { return request('GET', '/files' + qs({ prefix: prefix })).then(function (r) { return r.data; }); },
         download: function (path) { return request('GET', '/files/' + enc(path) + '/content', undefined, { as: 'blob' }); },
         remove: function (path) { return request('DELETE', '/files/' + enc(path)); },
+      },
+      crypto: {
+        /** encrypt('text' | anyJson) → ciphertext string (only this app can decrypt it) */
+        encrypt: function (v) { return request('POST', '/crypto/encrypt', typeof v === 'string' ? { text: v } : { json: v }).then(function (r) { return r.ciphertext; }); },
+        /** decrypt(ciphertext) → the original text or JSON */
+        decrypt: function (c) { return request('POST', '/crypto/decrypt', { ciphertext: c }).then(function (r) { return r.json !== undefined ? r.json : r.text; }); },
+        hash: function (text, algorithm) { return request('POST', '/crypto/hash', { text: text, algorithm: algorithm }).then(function (r) { return r.hash; }); },
+        hmac: function (text, secret, algorithm) { return request('POST', '/crypto/hmac', { text: text, secret: secret, algorithm: algorithm }).then(function (r) { return r.hmac; }); },
+        hashPassword: function (pw) { return request('POST', '/crypto/password/hash', { password: pw }).then(function (r) { return r.hash; }); },
+        checkPassword: function (pw, hash) { return request('POST', '/crypto/password/verify', { password: pw, hash: hash }).then(function (r) { return r.valid; }); },
+        random: function (bytes) { return request('GET', '/crypto/random' + qs({ bytes: bytes })).then(function (r) { return r.value; }); },
+      },
+      ids: {
+        uuid: function () { return request('GET', '/ids/uuid').then(function (r) { return r.id; }); },
+        short: function (length) { return request('GET', '/ids/short' + qs({ length: length })).then(function (r) { return r.id; }); },
+        /** next('invoice', { prefix: 'INV-', pad: 4 }) → 'INV-0001', 'INV-0002', … */
+        next: function (name, o) { return request('POST', '/ids/sequence/' + enc(name), o || {}).then(function (r) { return r.id; }); },
+      },
+      /** qr('https://…', { format: 'png' | 'svg', size }) → a data: URL you can put in <img src> */
+      qr: function (text, o) { return request('POST', '/qr', Object.assign({ text: text }, o)).then(function (r) { return r.dataUrl; }); },
+      otp: {
+        /** send('person@example.com') emails a 6-digit code. send(phone, { deliver: 'none' }) returns { code } to send yourself. */
+        send: function (to, o) { return request('POST', '/otp/send', Object.assign({ to: to }, o)); },
+        /** verify(to, code) → true / false (a code works once) */
+        verify: function (to, code, o) { return request('POST', '/otp/verify', Object.assign({ to: to, code: code }, o)).then(function (r) { return r.valid; }); },
       },
       mail: {
         /** contact({ name, email, subject?, message }) → { saved, emailed } */
