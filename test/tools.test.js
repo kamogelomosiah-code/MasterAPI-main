@@ -33,7 +33,7 @@ test('encrypt and decrypt text and JSON; other apps and tampering are refused', 
   assert.deepEqual((await call('POST', '/api/v1/crypto/decrypt', { key, body: { ciphertext: j.body.ciphertext } })).body.json, { card: '4111', n: 2 });
 
   assert.equal((await call('POST', '/api/v1/crypto/decrypt', { key: key2, body: { ciphertext: e.body.ciphertext } })).status, 400, 'another app cannot read it');
-  const parts = e.body.ciphertext.split('.'); parts[4] = parts[4].slice(0, -2) + (parts[4].endsWith('A') ? 'B' : 'A') + parts[4].slice(-1);
+  const parts = e.body.ciphertext.split('.'); parts[4] = (parts[4][0] === 'A' ? 'Q' : 'A') + parts[4].slice(1); // the first character always carries real bits
   assert.equal((await call('POST', '/api/v1/crypto/decrypt', { key, body: { ciphertext: parts.join('.') } })).status, 400, 'tampering is caught');
   assert.equal((await call('POST', '/api/v1/crypto/encrypt', { key, body: {} })).status, 400);
 });

@@ -48,7 +48,7 @@
   .card pre { margin:6px 0 0; font-size:.78rem; padding:10px 12px }
   .tip { border-left:3px solid var(--accent); background:var(--panel); padding:10px 14px; border-radius:0 10px 10px 0; margin:14px 0; font-size:.92rem }
   .hidden { display:none }
-  @media (max-width:860px) { .wrap { grid-template-columns:1fr } aside { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line) } aside .links { display:none } }
+  @media (max-width:860px) { table { display:block; overflow-x:auto; -webkit-overflow-scrolling:touch } .wrap { grid-template-columns:1fr } aside { position:static; height:auto; border-right:0; border-bottom:1px solid var(--line) } aside .links { display:none } }
 </style>
 </head>
 <body>
@@ -221,16 +221,25 @@ const SNIPS = {
 <!-- Or connect yourself (React, Vue, any bundler: put the script in index.html) -->
 <script src="${BASE}/sdk.js"><\/script>
 <script>
-  const api = MasterAPI.connect({ url: '${BASE}', key: '${K()}' });
+  const api = MasterAPI.connect('${K()}');   // the address comes from where sdk.js was loaded
 <\/script>
 
 // Node.js 18+: download the library once:  curl -o masterapi-sdk.js ${BASE}/sdk.js
-const api = require('./masterapi-sdk.js').connect({ url: '${BASE}', key: process.env.MASTERAPI_KEY });
+// then set MASTERAPI_URL=${BASE} and MASTERAPI_KEY=… in your environment:
+const api = require('./masterapi-sdk.js').connect();
 
 // ES modules
 import MasterAPI from '${BASE}/sdk.mjs';
-const api = MasterAPI.connect({ url: '${BASE}', key: '${K()}' });`,
-    fetch: `// No library: send the key in the X-API-Key header.
+const api = MasterAPI.connect('${K()}');
+
+// Handy extras
+await api.ready();                                   // wakes a sleeping free server (call it on your loading screen)
+await api.data('todos').save('t1', { title: 'Milk' }); // create or update by id (offline sync)
+const jo = await api.data('users').first({ email: 'jo@example.com' }); // one match or null
+const ctrl = new AbortController();                  // cancel when the screen closes
+api.ai.stream('Tell me a story', (piece) => show(piece), { signal: ctrl.signal });`,
+    fetch: `// No library: send the key in the X-API-Key header (Authorization: Bearer mk_live_… works too).
+// Short address: ${BASE}/v1/… is the same as ${BASE}/api/v1/…
 const API = '${BASE}/api/v1';
 async function api(method, path, body) {
   const res = await fetch(API + path, {

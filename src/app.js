@@ -1,6 +1,7 @@
 // Builds the Express app (no listening here, so tests can use it directly).
 const express = require('express');
 const cors = require('cors');
+const compression = require('compression');
 const path = require('path');
 const config = require('./config');
 const { requireApp, requireService } = require('./lib/middleware');
@@ -16,12 +17,34 @@ function createApp() {
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
     next();
   });
+  // Smaller responses on slow phone networks. AI streams (Server-Sent Events) are never buffered.
+  app.use(compression({
+    threshold: 1024,
+    filter: (req, res) => !/event-stream/.test(String(res.getHeader('Content-Type') || '')) && !(req.body && req.body.stream === true) && compression.filter(req, res),
+  }));
   app.use(cors({
     origin: config.corsOrigins.includes('*') ? true : config.corsOrigins,
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key', 'X-Master-Key', 'X-Account-Token', 'X-App-Id', 'X-Filename', 'If-Match', 'If-None-Match'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key', 'X-User-Token', 'X-Master-Key', 'X-Account-Token', 'X-App-Id', 'X-Filename', 'If-Match', 'If-None-Match'],
     exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After', 'ETag', 'Content-Disposition'],
+    // Browsers remember the preflight for a day, so each call from a phone is one round trip, not two.
+    maxAge: 86400,
   }));
   app.use(express.json({ limit: '5mb' }));
+  // HTML forms and the simplest clients work too: form fields, or JSON sent as text/plain (no CORS preflight).
+  // (Not for uploads: files and documents read the raw bytes themselves.)
+  const isUpload = (req) => /^\/(api\/)?v1\/(files|docs)(\/|$)/.test(req.path);
+  const forms = express.urlencoded({ extended: true, limit: '5mb' });
+  const text = express.text({ type: 'text/plain', limit: '5mb' });
+  app.use((req, res, next) => (isUpload(req) ? next() : forms(req, res, (e) => (e ? next(e) : text(req, res, next)))));
+  app.use((req, res, next) => {
+    if (isUpload(req)) return next();
+    if (typeof req.body === 'string') {
+      const t = req.body.trim();
+      if (!t) req.body = {};
+      else if (/^[[{]/.test(t)) { try { req.body = JSON.parse(t); } catch (e) { return res.status(400).json({ error: 'Request body is not valid JSON' }); } }
+    }
+    next();
+  });
 
   // Public
   app.get('/api/health', async (req, res) => {
@@ -84,6 +107,7 @@ function createApp() {
   v1.use('/', require('./routes/utils'));
   v1.use('/', require('./routes/fn'));
   app.use('/api/v1', v1);
+  app.use('/v1', v1); // short form: https://YOUR-API/v1/data/todos
   // Old paths keep working for existing clients.
   app.use('/api/data', requireApp, requireService('data'), require('./routes/data'));
 
@@ -91,7 +115,8 @@ function createApp() {
   app.get('/sdk.mjs', (req, res) => {
     const src = require('fs').readFileSync(path.join(__dirname, '..', 'public', 'sdk.js'), 'utf8');
     res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' });
-    res.send(`${src}\nconst MasterAPI = globalThis.MasterAPI;\nexport default MasterAPI;\nexport const connect = MasterAPI.connect;\n`);
+    const url = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    res.send(`${src}\nconst MasterAPI = globalThis.MasterAPI;\nMasterAPI.defaults.url = MasterAPI.defaults.url || ${JSON.stringify(url)};\nexport default MasterAPI;\nexport const connect = MasterAPI.connect;\n`);
   });
   // The easiest way in: <script src="https://YOUR-API/sdk.js?key=mk_live_…"></script> and `api` is ready on the page (window.api).
   app.get('/sdk.js', (req, res, next) => {
@@ -135,7 +160,9 @@ function createApp() {
   app.get('/try', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'try.html')));
 
   // Landing page / docs UI
-  app.use(express.static(path.join(__dirname, '..', 'public')));
+  app.use(express.static(path.join(__dirname, '..', 'public'), {
+    setHeaders: (res, file) => res.set('Cache-Control', /\.(png|svg|ico)$/.test(file) ? 'public, max-age=86400' : 'public, max-age=0, must-revalidate'),
+  }));
 
   app.use('/api', (req, res) => res.status(404).json({ error: `No route for ${req.method} ${req.originalUrl}`, docs: '/api/docs' }));
 

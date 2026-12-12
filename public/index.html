@@ -99,8 +99,13 @@
 
   @media (max-width:760px) {
     .app { grid-template-columns:1fr }
-    nav { position:static; height:auto; flex-direction:row; flex-wrap:wrap; padding:10px; border-right:0; border-bottom:1px solid var(--line) }
-    .brand { padding:6px 10px; width:100% } nav .sp, nav .status { display:none }
+    /* Phones: the menu is one row you swipe sideways, and stays at the top while you scroll. */
+    nav { position:sticky; top:0; z-index:20; height:auto; flex-direction:row; flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; gap:4px; padding:8px 10px; border-right:0; border-bottom:1px solid var(--line); background:var(--panel) }
+    nav::-webkit-scrollbar { display:none }
+    nav > * { flex:0 0 auto; white-space:nowrap }
+    .brand { padding:4px 8px 4px 2px } .brand .brandName { display:none } nav .sp, nav .status { display:none }
+    table { display:block; overflow-x:auto; -webkit-overflow-scrolling:touch }
+    input, select, textarea { font-size:16px } /* stops iPhones zooming in on every field */
   }
 </style>
 </head>
