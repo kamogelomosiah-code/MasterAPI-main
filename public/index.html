@@ -222,9 +222,21 @@ async function request(path, { method = 'GET', body, app, file, blob } = {}) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     if (r.status === 401 && path.startsWith('/api/admin')) signOut();
-    throw new Error(data.error || `Request failed (${r.status})`);
+    throw Object.assign(new Error(data.error || `Request failed (${r.status})`), { status: r.status, details: data.details });
   }
   return data;
+}
+/** Sends an email through the API; if the server could not reach EmailJS, this browser sends it through EmailJS itself. */
+async function sendMail(body) {
+  try { return await appApi('/mail/send', { method: 'POST', body }); }
+  catch (e) {
+    const ej = e.details && e.details.emailjs;
+    if (!ej) throw e;
+    const r = await fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ service_id: ej.serviceId, template_id: ej.templateId, user_id: ej.publicKey, template_params: ej.params }) }).catch(() => null);
+    if (!r || !r.ok) throw new Error(e.message + (r ? ' · EmailJS from this browser: ' + (await r.text()) : ''));
+    return { sent: true, to: [].concat(body.to), via: 'EmailJS (from this browser)' };
+  }
 }
 const admin = (p, o) => request('/api/admin' + p, o);
 const appApi = (p, o) => {
@@ -258,7 +270,11 @@ const noApps = () => h('div', { class: 'empty' }, 'Create an app first (Apps tab
 
 function show(tab) {
   state.tab = tab;
-  for (const b of document.querySelectorAll('nav [data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
+  for (const b of document.querySelectorAll('nav [data-tab]')) {
+    b.classList.toggle('on', b.dataset.tab === tab);
+    // On phones the menu is a sideways row: keep the chosen tab in view, and start the page at the top.
+    if (b.dataset.tab === tab && matchMedia('(max-width:760px)').matches) { b.scrollIntoView({ inline: 'center', block: 'nearest' }); scrollTo(0, 0); }
+  }
   for (const s of document.querySelectorAll('main > section')) s.classList.toggle('hidden', s.id !== 'tab-' + tab);
   ({ apps: renderApps, data: renderData, users: renderUsers, settings: renderSettings, services: renderServices, accounts: renderAccounts, functions: renderFunctions })[tab]();
 }
@@ -467,7 +483,7 @@ async function renderApps() {
   const status = hl && isAdmin() && h('div', { class: 'chips', id: 'service-status', style: 'margin-bottom:14px' },
     pill(hl.persistent, hl.persistent ? 'Storage: MongoDB' : 'Storage: file (lost on restart)', !hl.persistent),
     pill(hl.services.ai.configured, hl.services.ai.configured ? 'AI: on' : 'AI: off (add an AI key, e.g. OPENROUTER_API_KEY)'),
-    pill(hl.services.mail.configured, hl.services.mail.configured ? 'Mail: on' : 'Mail: off (add EMAIL_USER + EMAIL_PASS)'),
+    pill(hl.services.mail.configured, hl.services.mail.configured ? 'Mail: on' : 'Mail: off (set up EmailJS or Gmail)'),
     h('span', { class: 'tag' }, 'v' + hl.version));
   const warn = isAdmin() && hl?.warnings?.length ? h('div', { class: 'card', style: 'border-color:#6b2222' }, hl.warnings.map((w) => h('p', { class: 'muted', style: 'margin:2px 0;color:#fecaca' }, '⚠ ' + w))) : null;
   root.append(
@@ -732,7 +748,7 @@ async function emailTemplates(root, app) {
           (isAdmin() || !app.ownerId) && h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const d = readData(); if (!d) return; busy(e.submitter, async () => {
             await run(async () => {
               const p = await appApi('/mail/preview', { method: 'POST', body: { subject: subject.value, html: html.value, data: d } });
-              return appApi('/mail/send', { method: 'POST', body: { to: to.value.trim(), subject: p.subject, html: p.html, text: p.text } });
+              return sendMail({ to: to.value.trim(), subject: p.subject, html: p.html, text: p.text });
             }, 'Sent');
           }); } }, h('div', { style: 'flex:3 1 200px' }, to), h('button', { class: 'btn' }, 'Send a test'))),
         h('div', { class: 'stack', style: 'flex:1 1 380px;min-width:0' }, subjOut, frame)));
@@ -1060,9 +1076,9 @@ const PANELS = {
       const asHtml = h('input', { type: 'checkbox', style: 'width:auto' });
       const go = h('button', { class: 'btn primary' }, 'Send email');
       const r1 = out();
-      root.append(h('h3', {}, 'Send an email'), h('p', { class: 'muted' }, 'Sends from the server’s Gmail (or Resend). Use it for welcome emails, receipts and alerts.'),
+      root.append(h('h3', {}, 'Send an email'), h('p', { class: 'muted' }, 'Sends through EmailJS (or the server’s Gmail / Resend). Use it for welcome emails, receipts and alerts.'),
         h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
-          const x = await run(() => appApi('/mail/send', { method: 'POST', body: { to: to.value.split(',').map((v) => v.trim()).filter(Boolean), subject: subj.value, ...(asHtml.checked ? { html: body.value } : { text: body.value }) } }), 'Email sent');
+          const x = await run(() => sendMail({ to: to.value.split(',').map((v) => v.trim()).filter(Boolean), subject: subj.value, ...(asHtml.checked ? { html: body.value } : { text: body.value }) }), 'Email sent');
           if (x) showOut(r1, `✓ Sent to ${x.to.join(', ')} (via ${x.via})`);
         }); } }, h('div', { class: 'row' }, field('To (comma-separated)', to, 'flex:2 1 240px'), field('Subject', subj, 'flex:2 1 240px')), body,
           h('label', { style: 'display:flex;gap:8px;align-items:center;margin:0' }, asHtml, 'The text is HTML'), go), r1,
@@ -1075,6 +1091,7 @@ const PANELS = {
         h('div', { class: 'stack', style: 'margin-top:10px' },
           h('div', { class: 'list' }, st.providers.map((p) => h('div', { class: 'item' }, h('div', { class: 'info' }, h('b', {}, p.name), h('span', { class: 'muted', style: 'font-size:.82rem' }, p.ready ? 'Set up' : 'Add ' + p.env + ' on Render'), p.note && h('span', { class: 'muted', style: 'display:block;font-size:.8rem;color:#fcd34d' }, p.note)),
             h('span', { class: 'tag ' + (p.ready ? 'ok' : '') }, p.ready ? 'Ready' : 'Not set')))),
+          h('p', { class: 'muted' }, 'EmailJS (tried first): it is already set up for this server’s EmailJS account. If sending fails with “non-browser applications”, open emailjs.com → Account → Security and turn on “Allow EmailJS API for non-browser applications” (meanwhile this console sends from your browser instead). In your EmailJS template, set To Email to {{to_email}}, Subject to {{subject}}, Reply To to {{reply_to}}, and the content to {{{html}}} (three braces) so HTML emails and templates look right. To use another EmailJS account, set EMAILJS_PUBLIC_KEY, EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID and EMAILJS_FROM_EMAIL on Render.'),
           h('p', { class: 'muted' }, 'Gmail: turn on 2-Step Verification in your Google account, make an App Password (myaccount.google.com/apppasswords), then add EMAIL_USER (your Gmail address) and EMAIL_PASS (the 16-letter app password) on Render. Render’s free plan blocks SMTP, so on the free plan also deploy the Gmail script below. It sends from the same Gmail over HTTPS.'),
           h('details', {}, h('summary', { style: 'cursor:pointer' }, 'The Gmail script (for Render’s free plan)'), h('pre', { style: 'max-height:340px' }, st.script), h('button', { class: 'btn small', type: 'button', onclick: () => copy(st.script) }, 'Copy script')),
           h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const b = e.submitter; busy(b, async () => { const x = await run(() => admin('/mail/test', { method: 'POST', body: { to: testTo.value.trim() } })); if (x) showOut(tr, x.ok ? `✓ Sent to ${x.to} via ${x.via}` : '✗ ' + x.error.replace(/; /g, '\n✗ ')); }); } },

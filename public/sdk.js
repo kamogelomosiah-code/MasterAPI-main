@@ -195,6 +195,19 @@
       isSignedIn: function () { return !!getToken(); },
     };
 
+    /** Posts one email to EmailJS from this browser. */
+    function sendEmailjs(c, params) {
+      return fetchImpl('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ service_id: c.serviceId, template_id: c.templateId, user_id: c.publicKey, template_params: params }) })
+        .then(function (r) { return r.ok ? { sent: true, via: 'emailjs-browser' } : r.text().then(function (t) { throw MasterAPIError('EmailJS: ' + (t || 'HTTP ' + r.status), r.status); }); });
+    }
+    /** When the server could not send (e.g. EmailJS blocks server calls), a browser tries EmailJS itself once. */
+    function viaEmailjs(e) {
+      var ej = e && e.details && e.details.emailjs;
+      if (!ej || typeof window === 'undefined') throw e;
+      return sendEmailjs(ej, ej.params).catch(function () { throw e; });
+    }
+
     var api = {
       url: url,
       request: request,
@@ -350,9 +363,16 @@
         /** contact({ name, email, subject?, message }) → { saved, emailed } */
         contact: function (b) { return request('POST', '/mail/contact', b); },
         /** send({ to, subject, text | html, cc?, bcc?, replyTo? }) → { sent, via }. Server owner's apps only. */
-        send: function (b) { return request('POST', '/mail/send', b); },
+        send: function (b) { return request('POST', '/mail/send', b).catch(viaEmailjs); },
         /** sendTemplate('welcome', 'jo@example.com', { name: 'Jo' }) → uses a saved or built-in template (otp, welcome, message) */
-        sendTemplate: function (name, to, data) { return request('POST', '/mail/send', { template: name, to: to, data: data || {} }); },
+        sendTemplate: function (name, to, data) { return request('POST', '/mail/send', { template: name, to: to, data: data || {} }).catch(viaEmailjs); },
+        /** emailjs({ to_email, subject, message }) sends straight from the browser through the server's EmailJS account. */
+        emailjs: function (params) {
+          return request('GET', '/mail/emailjs').then(function (c) {
+            if (!c.configured) throw MasterAPIError('EmailJS is not set up on this server', 503);
+            return sendEmailjs(c, params);
+          });
+        },
         templates: function () { return request('GET', '/mail/templates').then(function (r) { return r.data; }); },
       },
     };

@@ -18,6 +18,12 @@ const text = (v, name, max, required) => {
   return s;
 };
 
+/** EmailJS settings a browser can use to send by itself (public values only). */
+router.get('/mail/emailjs', (req, res) => {
+  const ej = mail.emailjsPublic();
+  res.json(ej ? { configured: true, ...ej } : { configured: false });
+});
+
 router.post('/mail/contact', ah(async (req, res) => {
   const b = req.body || {};
   const name = text(b.name, 'name', 100, true);
@@ -34,9 +40,9 @@ router.post('/mail/contact', ah(async (req, res) => {
   const doc = { id: newId(), name, email, subject, message, read: false, emailed: false, createdAt: now(), updatedAt: now() };
   await getStore().insert(ns, [doc]);
 
-  const to = req.client.contactEmail || config.mailTo;
+  const to = req.client.contactEmail || config.mailTo || mail.emailjsPublic()?.fromEmail;
   let note = '';
-  if (!mail.enabled()) note = 'Email is not configured on this server (set EMAIL_USER + EMAIL_PASS for Gmail, or RESEND_API_KEY). The message was saved.';
+  if (!mail.enabled()) note = 'Email is not configured on this server (set up EmailJS, EMAIL_USER + EMAIL_PASS for Gmail, or RESEND_API_KEY). The message was saved.';
   else if (!to) note = 'No contact email is set for this app (set MAIL_TO). The message was saved.';
   else {
     try {
@@ -94,11 +100,15 @@ router.post('/mail/send', ah(async (req, res) => {
     body = text(b.text, 'text', 100000, !html) || mail.htmlToText(html);
   }
   const replyTo = b.replyTo ? list(b.replyTo, 'replyTo')[0] : undefined;
-  if (!mail.enabled()) throw new ApiError(503, 'Email is not set up on this server. Add EMAIL_USER and EMAIL_PASS (a Gmail App Password), GMAIL_SCRIPT_URL, or RESEND_API_KEY on the server.');
+  if (!mail.enabled()) throw new ApiError(503, 'Email is not set up on this server. Add EmailJS (EMAILJS_PUBLIC_KEY, EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID), EMAIL_USER and EMAIL_PASS (a Gmail App Password), GMAIL_SCRIPT_URL, or RESEND_API_KEY on the server.');
   if (!allowSend(req.client.id)) { res.set('Retry-After', '600'); throw new ApiError(429, 'Too many emails from this app. Please try again later.'); }
   let r;
   try { r = await mail.send({ to, cc: cc.length ? cc : undefined, bcc: bcc.length ? bcc : undefined, replyTo, subject, text: body, html: html || undefined }); }
-  catch (e) { throw new ApiError(502, `The email was not sent: ${e.message}`); }
+  catch (e) {
+    // Browsers can still send through EmailJS directly: the SDK uses these to try that once.
+    const ej = mail.emailjsPublic();
+    throw new ApiError(502, `The email was not sent: ${e.message}`, ej ? { emailjs: { ...ej, params: mail.emailjsParams({ to, cc, bcc, replyTo, subject, text: body, html }) } } : undefined);
+  }
   const day = now().slice(0, 10);
   getStore().inc('_system:usage', { id: `${req.client.id}:${day}` }, 'emails', 1, { id: `${req.client.id}:${day}`, appId: req.client.id, day, createdAt: now() }).catch(() => {});
   res.json({ sent: true, to, via: r.provider });

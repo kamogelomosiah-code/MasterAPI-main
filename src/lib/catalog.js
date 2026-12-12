@@ -11,7 +11,7 @@ const SERVICES = [
   { id: 'files', name: 'Files', description: 'Upload, download and organise any file in folders.', routes: ['/files'], match: starts('/files') },
   { id: 'docs', name: 'Documents', description: 'Read PDF and Word files and pull out fields (CV, bank statement, receipt).', routes: ['/docs', '/ai/extract'], match: starts('/docs', '/ai/extract') },
   { id: 'ai', name: 'AI chat & writing', description: 'Chat, write, summarise, analyse, and make Word or PowerPoint files.', routes: ['/ai'], match: starts('/ai'), needs: 'ai' },
-  { id: 'mail', name: 'Email', description: 'Send emails from your Gmail (welcome mails, receipts, alerts), and contact-form messages that are saved and emailed to you.', routes: ['/mail'], match: starts('/mail'), needs: 'mail' },
+  { id: 'mail', name: 'Email', description: 'Send emails through EmailJS or your Gmail (welcome mails, receipts, alerts), and contact-form messages that are saved and emailed to you.', routes: ['/mail'], match: starts('/mail'), needs: 'mail' },
   { id: 'web', name: 'Web reader & scraper', description: 'Read a web page, JSON or PDF from a link, or scrape it: pick out text, links, prices and tables with CSS selectors.', routes: ['/web'], match: starts('/web') },
   { id: 'weather', name: 'Weather', description: 'Current weather and a 7-day forecast for any city or coordinates.', routes: ['/weather'], match: starts('/weather') },
   { id: 'currency', name: 'Currency exchange', description: 'Daily exchange rates and conversions for 30+ currencies (ZAR, USD, EUR…).', routes: ['/currency'], match: starts('/currency') },
