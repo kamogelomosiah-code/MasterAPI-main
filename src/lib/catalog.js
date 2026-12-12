@@ -4,7 +4,7 @@ const config = require('../config');
 
 const starts = (...prefixes) => (p) => prefixes.some((x) => p === x || p.startsWith(x + '/'));
 
-const SERVICES = [
+const ALL_SERVICES = [
   { id: 'data', name: 'Data', description: 'Save, search and edit documents in any collection. Sends webhooks.', routes: ['/data'], match: starts('/data') },
   { id: 'accounts', name: 'User accounts', description: 'Sign-up, log-in and profiles for the people using the app.', routes: ['/auth'], match: starts('/auth') },
   { id: 'settings', name: 'Settings & counters', description: 'Key-value settings, feature flags and counters.', routes: ['/kv', '/counters'], match: starts('/kv', '/counters') },
@@ -24,7 +24,12 @@ const SERVICES = [
   { id: 'otp', name: 'One-time codes', description: '6-digit codes to confirm an email or phone (sign-up, password reset). Emailed for you, or returned to send by SMS.', routes: ['/otp'], match: starts('/otp') },
   { id: 'agent', name: 'Automation agent', description: 'Give a goal; it reads the web and files and reports back. Save goals to run again.', routes: ['/agent', '/automations'], match: starts('/agent', '/automations'), needs: 'ai' },
 ];
+// Only the services this server offers (MASTERAPI_SERVICES, default: data, ai, mail).
+const offered = config.services.includes('all') ? ALL_SERVICES.map((s) => s.id) : config.services;
+const SERVICES = ALL_SERVICES.filter((s) => offered.includes(s.id));
 const IDS = SERVICES.map((s) => s.id);
+/** Paths of services this server does not offer: they answer 404 instead of working. */
+const notOffered = (path) => ALL_SERVICES.some((s) => !offered.includes(s.id) && s.match(path));
 
 /** Which service a /api/v1 path belongs to (null for /me and anything not tied to a service). The first match wins, so /ai/extract is Documents. */
 const serviceFor = (path) => SERVICES.find((s) => s.match(path)) || null;
@@ -41,4 +46,4 @@ function readiness(s) {
 
 const list = () => SERVICES.map(({ match, needs, ...s }) => ({ ...s, ...readiness({ needs }) }));
 
-module.exports = { SERVICES, IDS, serviceFor, enabledFor, list };
+module.exports = { SERVICES, IDS, ALL_SERVICES, serviceFor, enabledFor, list, notOffered, offered };

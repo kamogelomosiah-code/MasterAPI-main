@@ -9,6 +9,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'masterapi-'));
 process.env.DATA_FILE = path.join(dir, 'store.json');
 process.env.MASTER_KEY = 'test-master-key-123456';
 process.env.TOKEN_SECRET = 'test-token-secret-123456';
+process.env.MASTERAPI_SERVICES = 'all';
 // Set TEST_MONGODB_URI to run the same tests against a real MongoDB (uses a throwaway database).
 process.env.MONGODB_URI = process.env.TEST_MONGODB_URI || '';
 process.env.MONGODB_DB = `masterapi_test_${Date.now()}`;

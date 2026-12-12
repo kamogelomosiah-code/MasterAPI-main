@@ -26,13 +26,20 @@ services:
         value: masterapi
       - key: CORS_ORIGINS      # your sites that call the API from a browser, comma-separated (or *)
         value: "*"
-      - key: HF_TOKEN          # AI chat: a Hugging Face token (huggingface.co/settings/tokens, "Read" is enough)
+      - key: MASTERAPI_SERVICES  # what this server offers: data (saving), ai, mail. Add files,web,… or "all"
+        value: data,ai,mail
+      - key: HF_TOKEN          # AI: a Hugging Face token (huggingface.co/settings/tokens, "Read" is enough)
         sync: false
-      - key: HF_MODEL          # optional: a model to try first. Defaults: Qwen/Qwen3-4B-Instruct-2507, then Qwen2.5-3B, Qwen2.5-7B, Llama-3.2-3B
+      - key: HF_MODEL          # optional: a model to try first (leave empty for the defaults)
         sync: false
-      - key: RESEND_API_KEY    # contact mail: a Resend key (resend.com). Sends over HTTPS, so it works on Render's free plan
-        sync: false
-      - key: MAIL_TO           # where contact messages are emailed (use the email you signed up to Resend with)
-        sync: false
-      - key: FILE_QUOTA_MB       # storage per app for the Files service (default 100; Atlas free tier has 512 MB in total)
-        value: 100
+      # Email, through EmailJS (works on Render's free plan). These are the public values from your EmailJS account.
+      - key: EMAILJS_PUBLIC_KEY
+        value: LGuvQ1lcyCwcl1xbZ
+      - key: EMAILJS_SERVICE_ID
+        value: service_nby5o9g
+      - key: EMAILJS_TEMPLATE_ID
+        value: template_f5wk353
+      - key: EMAILJS_FROM_EMAIL
+        value: kamogelomosiah@gmail.com
+      - key: MAIL_FROM_NAME
+        value: MasterAPI

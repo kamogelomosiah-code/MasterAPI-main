@@ -48,7 +48,7 @@ after(async () => {
 test('health reports the services and honest storage status', async () => {
   const h = (await call('GET', '/api/health')).body;
   assert.equal(h.status, 'ok');
-  assert.match(h.version, /^3\./);
+  assert.match(h.version, /^4\./);
   assert.equal(h.persistent, Boolean(process.env.TEST_MONGODB_URI), 'only MongoDB storage is persistent');
   assert.equal(h.services.ai.configured, true);
   assert.deepEqual(h.services.ai.models, ['bad/model', 'slow/model', 'Qwen/Qwen4-35B-A3B:cheapest', 'Qwen/Qwen3-4B-Instruct-2507', 'Qwen/Qwen2.5-3B-Instruct', 'Qwen/Qwen2.5-7B-Instruct', 'meta-llama/Llama-3.2-3B-Instruct', 'deepseek-ai/DeepSeek-V4-Flash']);

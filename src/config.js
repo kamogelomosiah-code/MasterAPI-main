@@ -15,6 +15,11 @@ const config = {
   dataFile: env.DATA_FILE || require('path').join(__dirname, '..', 'data', 'store.json'),
   /** Comma-separated list of allowed browser origins, or * for any. */
   corsOrigins: (env.CORS_ORIGINS || '*').split(',').map((s) => s.trim()).filter(Boolean),
+  /**
+   * The services this server offers. Default: the three that matter (data, ai, mail).
+   * Add more with MASTERAPI_SERVICES=data,ai,mail,files,… or MASTERAPI_SERVICES=all for everything.
+   */
+  services: (env.MASTERAPI_SERVICES || 'data,ai,mail').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
   defaultRateLimitPerMinute: Number(env.RATE_LIMIT_PER_MINUTE) || 120,
   version: require('../package.json').version,
 

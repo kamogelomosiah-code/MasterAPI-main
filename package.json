@@ -1,6 +1,6 @@
 {
   "name": "masterapi",
-  "version": "3.5.0",
+  "version": "4.0.0",
   "description": "One backend for all your apps: CRUD, user accounts, key-value, counters, webhooks and AI",
   "main": "index.js",
   "scripts": {

@@ -91,6 +91,11 @@ function createApp() {
   // App (API key) routes — versioned under /api/v1
   const v1 = express.Router();
   v1.use(requireApp, requireService());
+  // Services this server does not offer (see MASTERAPI_SERVICES) are not there at all.
+  v1.use((req, res, next) => {
+    if (require('./lib/catalog').notOffered(req.path)) return next(new ApiError(404, `This service is not offered on this server. Offered: ${require('./lib/catalog').offered.join(', ')}.`));
+    next();
+  });
   v1.get('/me', (req, res) => res.json({ data: apps.view(req.client) }));
   v1.use('/data', require('./routes/data'));
   v1.use('/auth', require('./routes/users'));

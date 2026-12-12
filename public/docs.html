@@ -164,12 +164,8 @@ pre { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     <a class="l" href="#types">Kinds of data</a>
     <a class="l" href="#search">Search, sort, pages</a>
     <a class="l" href="#example">Full example: a shop</a>
-    <a class="l" href="#users">Sign-up & log-in</a>
-    <a class="l" href="#files">Files & pictures</a>
-    <div class="g">More</div>
-    <a class="l" href="#services">Every service</a>
-    <a class="l" href="#utils">Utilities</a>
-    <a class="l" href="#functions">Your own functions</a>
+    <div class="g">AI & email</div>
+    <a class="l" href="#services">AI and email</a>
     <a class="l" href="#errors">Errors & limits</a>
     <a class="l" href="/api/docs">Full endpoint list (JSON)</a>
   </div>
@@ -182,7 +178,7 @@ pre { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   </div>
 
   <h1 id="start">Use <span>MasterAPI</span> as your app's backend</h1>
-  <p class="lead">Your app sends and receives JSON over HTTPS. You don't need a server or a database of your own. You get saving and reading data, user accounts, files, AI and many other services, all with one key.</p>
+  <p class="lead">Your app sends and receives JSON over HTTPS. You don't need a server or a database of your own. You get three things with one key: saving and reading data, AI, and email.</p>
   <div class="steps">
     <div class="step"><b><span class="num">1</span>Get a key</b><p>Open the <a href="/">console</a>, create an account, then press <b>Create &amp; connect</b>. Your app gets a key that starts with <code>mk_live_</code>.</p></div>
     <div class="step"><b><span class="num">2</span>Connect</b><p>Add one line to your app (below). Pick your language at the top of this page.</p></div>
@@ -216,7 +212,7 @@ pre { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     <tr><td>List of objects</td><td><code>[{ "item": "Pen", "qty": 2 }]</code></td><td>Good for order lines, comments or steps.</td></tr>
     <tr><td>Empty</td><td><code>null</code></td><td>With PATCH, <code>null</code> removes the field.</td></tr>
     <tr><td>Link to another document</td><td><code>"customerId": "k3j9…"</code></td><td>Save the other document's <code>id</code>, then get it with <code>get(id)</code>.</td></tr>
-    <tr><td>Files &amp; pictures</td><td><code>"photo": "products/pen.jpg"</code></td><td>Upload the file with the <a href="#files">Files</a> service and save its path in the document.</td></tr>
+    <tr><td>Files &amp; pictures</td><td><code>"photo": "products/pen.jpg"</code></td><td>Upload the file with the Files service and save its path in the document.</td></tr>
     <tr><td>Your own id</td><td><code>"id": "sku-001"</code></td><td>Send an <code>id</code> when you create the document, or one is made for you.</td></tr>
   </table>
   <p class="muted">Limits: field names use letters, numbers, <code>_</code>, <code>-</code> and <code>.</code>. Names that start with <code>_</code> or <code>$</code> are ignored. A request can be up to 5 MB, and you can create up to 1,000 documents at once.</p>
@@ -241,45 +237,9 @@ pre { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   <p>This adds products, lists the cheap ones, places an order with several lines, marks it paid and counts the orders.</p>
   <div data-code="shop"></div>
 
-  <h2 id="users">Sign-up and log-in for your app's users</h2>
-  <p>Each app has its own users. After a user logs in, send their token as well, and anything they create is marked as theirs. Then <code>mine=true</code> lists only their own documents.</p>
-  <div data-code="users"></div>
-
-  <h2 id="files">Files and pictures</h2>
-  <p>You can upload any file up to 10 MB into folders. Download it later, or show a picture straight from the API.</p>
-  <div data-code="files"></div>
-
-  <h2 id="services">Every service</h2>
-  <p>Turn services on or off for each app under <b>Services</b> in the console. You can also try each one there before writing any code.</p>
+  <h2 id="services">AI and email</h2>
+  <p>Ask the AI a question, or send an email, from any app. Both are switched on for every app; the console's <b>Email &amp; AI</b> tab lets you try them first.</p>
   <div class="cards" id="svcCards"></div>
-
-  <h2 id="utils">Utilities</h2>
-  <p>Small tools that most apps need. Call any of them with <code>POST /api/v1/utils/&lt;name&gt;</code> and a JSON body, or <code>api.utils('name', {...})</code>.</p>
-  <div data-code="utilsHow"></div>
-  <div id="utilList"></div>
-
-  <h2 id="functions">Your own functions</h2>
-  <p>The server owner can write a JavaScript function in the console under <b>Functions</b>. Every app can then call it like a built-in service. Use one to keep business rules in one place, for example working out an order total, checking stock or sending a summary. Functions run in a sandbox with a time limit and a memory limit. Inside a function you can use the calling app's data, settings, AI, the web and the utilities.</p>
-  <h3>Write one (console → Functions)</h3>
-<pre><code>// input = the JSON the app sent. Whatever you return goes back to the app.
-async function handler(input, { db, kv, ai, fetch, utils, app, log }) {
-  const product = await db('products').get(input.productId);
-  if (!product) throw new Error('No such product');
-  const total = product.price * input.qty;
-  const order = await db('orders').create({ productId: product.id, qty: input.qty, total, status: 'new' });
-  log('order', order.id, 'for', total);
-  return { orderId: order.id, total };
-}</code></pre>
-  <table>
-    <tr><th>Helper</th><th>What it does</th></tr>
-    <tr><td><code>db('orders')</code></td><td><code>.list(filter, { limit, sort })</code>, <code>.get(id)</code>, <code>.create(doc)</code>, <code>.update(id, patch)</code>, <code>.remove(id)</code>, <code>.count(filter)</code>. These work on the calling app's data.</td></tr>
-    <tr><td><code>kv</code></td><td><code>.get(key)</code>, <code>.set(key, value)</code>: the app's settings</td></tr>
-    <tr><td><code>ai.ask(question)</code></td><td>Returns the AI's answer as text</td></tr>
-    <tr><td><code>fetch(url, { method, headers, body })</code></td><td>Calls another web API. Returns <code>{ status, json, text }</code>. Private networks are blocked.</td></tr>
-    <tr><td><code>utils('/text/slug', { text })</code></td><td>Runs any <a href="#utils">utility</a></td></tr>
-    <tr><td><code>app</code>, <code>log(...)</code></td><td>The calling app's id and name, and a log you can read in the console's test runner</td></tr>
-  </table>
-  <h3>Call it from any app</h3><div data-code="fn"></div>
 
   <h2 id="errors">Errors and limits</h2>
   <p>When something goes wrong, the answer has an HTTP status and <code>{ "error": "a message you can show" }</code>. The JavaScript library throws an error with <code>e.status</code> and <code>e.message</code>.</p>
@@ -503,10 +463,6 @@ async function drawCatalog() {
   const el = (t, attrs = {}, ...kids) => { const e = document.createElement(t); Object.assign(e, attrs); e.append(...kids.filter((k) => k != null)); return e; };
   $('#svcCards').replaceChildren(...catalog.services.map((s) => el('div', { className: 'card' }, el('h4', {}, s.name), el('p', { className: 'muted' }, s.description),
     SVC[s.id] ? codeBlock(lang === 'js' ? SVC[s.id][0] : SVC[s.id][1].replace(/(^|· )(GET|POST|PUT|PATCH|DELETE) \//g, '$1$2 /api/v1/')) : null)));
-  const groups = {};
-  for (const u of catalog.utils) (groups[u.group] = groups[u.group] || []).push(u);
-  $('#utilList').replaceChildren(...Object.entries(groups).map(([g, list]) => el('div', {}, el('h3', {}, g), el('div', { className: 'cards' }, ...list.map((u) => el('div', { className: 'card' },
-    el('h4', {}, el('code', {}, u.name)), el('p', { className: 'muted' }, u.description), codeBlock(lang === 'js' ? `await api.utils('${u.name}', ${JSON.stringify(u.example)})` : `POST /api/v1/utils/${u.name}\n${JSON.stringify(u.example)}`)))))));
 }
 $('#keyIn').value = KEY;
 $('#keyIn').addEventListener('input', () => { KEY = $('#keyIn').value.trim(); localStorage.setItem('docs:key', KEY); draw(); });
