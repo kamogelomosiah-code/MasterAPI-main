@@ -1,6 +1,6 @@
 {
   "name": "masterapi",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "One backend for all your apps: CRUD, user accounts, key-value, counters, webhooks and AI",
   "main": "index.js",
   "scripts": {
@@ -19,6 +19,7 @@
   "license": "MIT",
   "dependencies": {
     "cheerio": "^1.2.0",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.0.3",
     "express": "^4.21.2",

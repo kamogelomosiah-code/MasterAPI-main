@@ -13,7 +13,7 @@ One backend for all your apps. Each app gets its own API key and its own separat
 - **Places & IP lookup** – coordinates for a place name; country and city for an IP
 - **Web reader & scraper** – read any page, or pick out text, links, prices and tables with CSS selectors
 - **Short links** – `your-api/s/sale` redirects anywhere and counts clicks
-- **Email** – send from your Gmail (`EMAIL_USER` + `EMAIL_PASS`, a Google App Password): `api.mail.send({ to, subject, html })`, plus contact forms and one-time codes. Ready-made HTML templates (`otp`, `welcome`, `message`) with `{{fields}}`; each app can edit them or save its own in the console and send with `api.mail.sendTemplate('welcome', to, { name })`. On Render's free plan, which blocks SMTP, deploy the small Gmail script shown in the console (`GMAIL_SCRIPT_URL`), or use Resend
+- **Email** – sends through **EmailJS** out of the box (`EMAILJS_PUBLIC_KEY`, `EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_FROM_EMAIL`; in your EmailJS template use `{{to_email}}`, `{{subject}}`, `{{reply_to}}` and `{{{html}}}`, and turn on *Allow EmailJS API for non-browser applications* under Account → Security, or browsers send it themselves as a fallback), or from your Gmail (`EMAIL_USER` + `EMAIL_PASS`, a Google App Password): `api.mail.send({ to, subject, html })`, plus contact forms and one-time codes. Ready-made HTML templates (`otp`, `welcome`, `message`) with `{{fields}}`; each app can edit them or save its own in the console and send with `api.mail.sendTemplate('welcome', to, { name })`. On Render's free plan, which blocks SMTP, deploy the small Gmail script shown in the console (`GMAIL_SCRIPT_URL`), or use Resend
 - **Utilities** – 22 tools: check emails, phones, SA ID and card numbers; slugs, word counts, case; CSV ↔ JSON, units, Base64; time zones, public holidays, VAT, money format
 - **Your own functions** – the server owner writes JavaScript in the console (Functions tab); every app calls it with `POST /api/v1/fn/<name>`. Runs in a sandbox (10 s, 64 MB) with the app's data, AI, web and utilities
 - **Encryption, IDs & QR codes, one-time codes, files, documents, contact mail, automation agent**
@@ -50,6 +50,10 @@ Storage is MongoDB when `MONGODB_URI` is set, otherwise a JSON file (for local d
 </script>
 ```
 
+Even shorter: `MasterAPI.connect('mk_live_…')` (the address is taken from where `sdk.js` was loaded), or `MasterAPI.connect()` in Node with `MASTERAPI_URL` and `MASTERAPI_KEY` set. Any HTTP client can send the key as `X-API-Key`, `Authorization: Bearer mk_live_…` or `?key=`, and `/v1/…` is a short form of `/api/v1/…`. Bodies can be JSON, HTML form fields, or JSON sent as `text/plain` (which skips the browser's CORS preflight).
+
+**On phones and slow networks:** responses are gzipped, browsers cache the CORS preflight for a day, `api.ready()` wakes a sleeping free server while your app loads, every call takes `{ signal }` so a screen can cancel it, busy (429) and gateway (502/504) answers are retried once for any call, and `api.ai.stream()` falls back to a single piece on browsers that cannot stream. For CRUD, `api.data(c).save(id, doc)` creates or updates by id (`PUT …?upsert=true`), and `first(where)` returns one match or `null`.
+
 Also available as an ES module (`import MasterAPI from 'https://YOUR-API/sdk.mjs'`) and for Node 18+ (`curl -o masterapi-sdk.js https://YOUR-API/sdk.js`, then `require('./masterapi-sdk.js')`). It covers data, accounts, settings, counters, files, mail and AI, throws clear errors (`e.status`, `e.message`), and waits and retries once while a sleeping free Render server wakes up. Step 4 of `/setup` creates an app key and gives you ready-to-paste code for HTML, React/Vite, Node, Python and cURL, with your address and key filled in, then tests the connection.
 
  (27 Nov 2026)
@@ -72,7 +76,7 @@ Also available as an ES module (`import MasterAPI from 'https://YOUR-API/sdk.mjs
 npm install
 cp .env.example .env     # set MASTER_KEY and TOKEN_SECRET (and MONGODB_URI)
 npm start                # http://localhost:3000  — docs at /api/docs
-npm test                 # 125 end-to-end tests
+npm test                 # 171 end-to-end tests
 ```
 
 To run the tests against a real MongoDB, set `TEST_MONGODB_URI` (e.g. `TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test`). Every test file then uses a throwaway database. All of them pass on MongoDB 7.

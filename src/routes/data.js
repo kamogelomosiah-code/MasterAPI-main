@@ -135,6 +135,14 @@ async function update(req, res, replace) {
   const store = getStore();
   const id = req.params.id;
   const existing = await store.findOne(ns(req), { id });
+  if (!existing && req.query.upsert === 'true') {
+    // ?upsert=true creates the document with this id when it does not exist yet (handy for offline sync).
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw bad('ids use letters, numbers, _ and - (max 64)');
+    const doc = newDoc(req, { ...body(req.body), id });
+    await store.insert(ns(req), [doc]);
+    fire(req.client, 'document.created', { collection: req.params.collection, ids: [id] });
+    return res.status(201).json({ data: doc, created: true });
+  }
   if (!existing) throw notFound('Document not found');
   if (existing.ownerId && req.query.mine === 'true' && existing.ownerId !== req.user?.id) throw notFound('Document not found');
   const b = body(req.body);

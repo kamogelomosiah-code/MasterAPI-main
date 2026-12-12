@@ -62,8 +62,10 @@ const requireApp = ah(async (req, res, next) => {
     req.client = own;
     return next();
   }
-  const key = req.get('x-api-key') || req.query.apiKey;
-  if (!key) throw unauthorized('API key required. Send it in the X-API-Key header.');
+  // The app key: X-API-Key header, or Authorization: Bearer mk_live_…, or ?key= / ?apiKey= in the address.
+  const bearer = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const key = req.get('x-api-key') || (/^mk_(live|test)_/.test(bearer) ? bearer : '') || req.query.key || req.query.apiKey;
+  if (!key) throw unauthorized('API key required. Send it in the X-API-Key header (or Authorization: Bearer mk_live_…).');
   const app = await findByKey(String(key));
   if (!app) throw unauthorized('Invalid API key');
   if (!app.active) throw forbidden('This app is disabled');
@@ -80,6 +82,7 @@ const requireApp = ah(async (req, res, next) => {
   }
   req.client = app;
   delete req.query.apiKey;
+  if (req.query.key === key) delete req.query.key;
   // Usage stats per app per day (fire and forget).
   const day = now().slice(0, 10);
   getStore().inc('_system:usage', { id: `${app.id}:${day}` }, 'requests', 1, { id: `${app.id}:${day}`, appId: app.id, day, createdAt: now() }).catch(() => {});
@@ -88,9 +91,12 @@ const requireApp = ah(async (req, res, next) => {
 
 /** Reads an end-user token if present (Authorization: Bearer <token>). Sets req.user = { id, email }. */
 const optionalUser = (req, res, next) => {
+  // The user's token: Authorization: Bearer <token>, or X-User-Token when Authorization carries the app key.
   const h = req.get('authorization') || '';
-  if (/^Bearer\s+/i.test(h)) {
-    const p = verifyToken(h.replace(/^Bearer\s+/i, ''));
+  const bearer = /^Bearer\s+/i.test(h) ? h.replace(/^Bearer\s+/i, '') : '';
+  const tok = req.get('x-user-token') || (/^mk_(live|test)_/.test(bearer) ? '' : bearer);
+  if (tok) {
+    const p = verifyToken(tok);
     if (!p || p.app !== req.client.id) return next(unauthorized('Invalid or expired user token'));
     req.user = { id: p.sub, email: p.email };
   }
