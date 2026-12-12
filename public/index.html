@@ -1055,7 +1055,7 @@ const PANELS = {
       const asHtml = h('input', { type: 'checkbox', style: 'width:auto' });
       const go = h('button', { class: 'btn primary' }, 'Send email');
       const r1 = out();
-      root.append(h('h3', {}, 'Send an email'), h('p', { class: 'muted' }, 'Sends from the server’s Gmail (or Resend). Use it for welcome emails, receipts and alerts.'),
+      root.append(h('h3', {}, 'Send an email'), h('p', { class: 'muted' }, 'Sends through the server’s Mailtrap, Gmail or Resend. Use it for welcome emails, receipts and alerts.'),
         h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); busy(go, async () => {
           const x = await run(() => appApi('/mail/send', { method: 'POST', body: { to: to.value.split(',').map((v) => v.trim()).filter(Boolean), subject: subj.value, ...(asHtml.checked ? { html: body.value } : { text: body.value }) } }), 'Email sent');
           if (x) showOut(r1, `✓ Sent to ${x.to.join(', ')} (via ${x.via})`);

@@ -54,6 +54,15 @@ const config = {
   agentPerMinute: Number(env.AGENT_PER_MINUTE) || 6,
   agentDeadlineMs: Number(env.AGENT_DEADLINE_MS) || 85000,
 
+  // --- Mail service: Mailtrap Email Sending API (HTTPS, works on Render's free plan, which blocks SMTP) ---
+  mailtrapToken: env.MAILTRAP_API_TOKEN || '',
+  mailtrapUrl: env.MAILTRAP_API_URL || 'https://send.api.mailtrap.io/api/send',
+  /** Sender. Mailtrap only sends from a domain you have verified in Mailtrap (or its demo domain, which only delivers to your own address). */
+  mailtrapFromEmail: env.MAILTRAP_FROM_EMAIL || 'hello@demomailtrap.com',
+  mailtrapFromName: env.MAILTRAP_FROM_NAME || env.MAIL_FROM_NAME || 'MasterAPI',
+  /** Groups emails in Mailtrap's logs and stats. */
+  mailtrapCategory: env.MAILTRAP_CATEGORY || 'MasterAPI',
+
   // --- Mail service (Resend, over HTTPS: works on Render's free plan, which blocks SMTP) ---
   resendKey: env.RESEND_API_KEY || '',
   resendUrl: env.RESEND_API_URL || 'https://api.resend.com/emails',

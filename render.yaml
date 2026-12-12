@@ -30,6 +30,10 @@ services:
         sync: false
       - key: HF_MODEL          # optional: a model to try first. Defaults: Qwen/Qwen3-4B-Instruct-2507, then Qwen2.5-3B, Qwen2.5-7B, Llama-3.2-3B
         sync: false
+      - key: MAILTRAP_API_TOKEN   # email: a Mailtrap API token (mailtrap.io). HTTPS, so it works on Render's free plan
+        sync: false
+      - key: MAILTRAP_FROM_EMAIL  # sender on a domain verified in Mailtrap (hello@demomailtrap.com only reaches your own inbox)
+        sync: false
       - key: RESEND_API_KEY    # contact mail: a Resend key (resend.com). Sends over HTTPS, so it works on Render's free plan
         sync: false
       - key: MAIL_TO           # where contact messages are emailed (use the email you signed up to Resend with)

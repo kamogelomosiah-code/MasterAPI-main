@@ -111,7 +111,7 @@ test('when SMTP is blocked (Render free plan), the Gmail script over HTTPS sends
   assert.deepEqual([scriptMail.at(-1).to, scriptMail.at(-1).subject, scriptMail.at(-1).text], ['a@example.com,b@example.com', 'Receipt', 'Thanks!']);
   // The console shows what is set up, and the owner can send a test.
   const st = (await call('GET', '/api/admin/mail', { admin: true })).body;
-  assert.deepEqual(st.providers.map((p) => [p.id, p.ready]), [['gmail', true], ['gmail-script', true], ['resend', false]]);
+  assert.deepEqual(st.providers.map((p) => [p.id, p.ready]), [['mailtrap', false], ['gmail', true], ['gmail-script', true], ['resend', false]]);
   assert.match(st.script, /function doPost/);
   assert.equal((await call('POST', '/api/admin/mail/test', { admin: true, body: { to: 'me@example.com' } })).body.via, 'gmail-script');
   assert.equal((await call('POST', '/api/admin/mail/test', { headers: { 'x-account-token': acct }, body: { to: 'me@example.com' } })).status, 403);

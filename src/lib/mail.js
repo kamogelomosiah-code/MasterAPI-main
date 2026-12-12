@@ -5,6 +5,8 @@
 //   2. Gmail over HTTPS through a tiny Google Apps Script you deploy (GMAIL_SCRIPT_URL + GMAIL_SCRIPT_SECRET):
 //      sends from your own Gmail and works on Render's free plan. The script is shown in the console (Services → Mail).
 //   3. Resend's HTTPS API: RESEND_API_KEY.
+//   Mailtrap's Email Sending API (MAILTRAP_API_TOKEN) is tried before all of them when set: HTTPS, so it works on Render's free plan.
+//   Mailtrap's SMTP works through 1 instead (SMTP_HOST=live.smtp.mailtrap.io, see .env.example), on hosts that allow SMTP.
 const config = require('../config');
 const env = process.env;
 
@@ -52,6 +54,38 @@ async function viaScript(m) {
   if (!r.ok || !j?.ok) throw new Error(`Gmail script: ${j?.error || `answered HTTP ${r.status} (is it deployed as a web app that "Anyone" can access?)`}`);
 }
 
+// ---- Mailtrap Email Sending API ----
+const mailtrapReady = () => Boolean(config.mailtrapToken);
+/** "Jo <jo@x.co>" or "jo@x.co" -> { email, name? } as Mailtrap wants it. */
+function mtAddress(a) {
+  const m = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(String(a));
+  return m ? { email: m[2].trim(), ...(m[1] ? { name: m[1].replace(/^"|"$/g, '') } : {}) } : { email: String(a).trim() };
+}
+const mtList = (v) => (v ? [].concat(v).filter(Boolean).map(mtAddress) : undefined);
+async function viaMailtrap(m) {
+  const cc = mtList(m.cc), bcc = mtList(m.bcc);
+  const body = {
+    from: { email: config.mailtrapFromEmail, name: config.mailtrapFromName },
+    to: mtList(m.to),
+    ...(cc?.length ? { cc } : {}),
+    ...(bcc?.length ? { bcc } : {}),
+    ...(m.replyTo ? { reply_to: mtAddress(m.replyTo) } : {}),
+    subject: m.subject,
+    text: m.text || htmlToText(m.html || ''),
+    ...(m.html ? { html: m.html } : {}),
+    category: config.mailtrapCategory,
+  };
+  let r;
+  try {
+    r = await fetch(config.mailtrapUrl, { method: 'POST', headers: { authorization: `Bearer ${config.mailtrapToken}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+  } catch (e) { throw new Error(`Mailtrap did not answer (${e.name === 'TimeoutError' ? 'timed out' : e.message})`); }
+  const j = await r.json().catch(() => null);
+  if (r.ok && j?.success !== false) return;
+  const why = Array.isArray(j?.errors) ? j.errors.join('; ') : j?.error || j?.message || `HTTP ${r.status}`;
+  if (r.status === 401 || r.status === 403) throw new Error(`Mailtrap refused the token or sender (${why}). Check MAILTRAP_API_TOKEN, and that MAILTRAP_FROM_EMAIL is on a domain verified in Mailtrap`);
+  throw new Error(`Mailtrap: ${why}`);
+}
+
 // ---- 3. Resend ----
 const resendReady = () => Boolean(config.resendKey);
 async function viaResend(m) {
@@ -65,6 +99,7 @@ async function viaResend(m) {
 }
 
 const PROVIDERS = [
+  { id: 'mailtrap', name: 'Mailtrap (Email Sending API)', ready: mailtrapReady, send: viaMailtrap, env: 'MAILTRAP_API_TOKEN' },
   { id: 'gmail', name: 'Gmail (SMTP)', ready: smtpReady, send: viaSmtp, env: 'EMAIL_USER + EMAIL_PASS' },
   { id: 'gmail-script', name: 'Gmail (Apps Script, works on Render free)', ready: scriptReady, send: viaScript, env: 'GMAIL_SCRIPT_URL + GMAIL_SCRIPT_SECRET' },
   { id: 'resend', name: 'Resend', ready: resendReady, send: viaResend, env: 'RESEND_API_KEY' },
@@ -80,7 +115,7 @@ async function send(m) {
     if (p.id === 'gmail' && smtpBlockedUntil > Date.now() && PROVIDERS.some((q) => q.id !== 'gmail' && q.ready())) { errors.push(`${p.name}: skipped (could not connect a moment ago)`); continue; }
     try { await p.send(m); return { provider: p.id }; } catch (e) { errors.push(e.message); }
   }
-  if (!errors.length) throw new Error('Email is not set up on this server. Add EMAIL_USER and EMAIL_PASS (Gmail), GMAIL_SCRIPT_URL, or RESEND_API_KEY');
+  if (!errors.length) throw new Error('Email is not set up on this server. Add MAILTRAP_API_TOKEN, EMAIL_USER and EMAIL_PASS (Gmail), GMAIL_SCRIPT_URL, or RESEND_API_KEY');
   throw new Error(errors.join('; '));
 }
 
